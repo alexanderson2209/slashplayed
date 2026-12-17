@@ -39,6 +39,11 @@ NSString *sp_apple_token_forget(void);
 // use), and the sign-in's screen, to present full screen: `done` gets whether a token was kept, once it's gone.
 BOOL sp_profiles_need_signin(void);
 UIViewController *sp_apple_signin(void (^done)(BOOL signedIn));
+// spapple.m. Settings' Renew Signing Now: asks for a renewal, whatever time is left, which the start screen's wait
+// then runs (sp_profiles_renew_asked, spstart.m). `done` comes on the main thread: whether the app now opens
+// for longer, and what to tell the person.
+void sp_profiles_renew_ask(void (^done)(BOOL renewed, NSString *message));
+void sp_profiles_renew_asked(void (^pump)(double));
 
 // spaddons.m (spaddons.h says more): Settings' Addons pages. Each game's rows and the catalog's addons for it
 // (dictionaries: sp_addons_list's and sp_addons_offered's), its AddOns folder, the catalog's refresh, an

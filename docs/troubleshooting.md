@@ -76,7 +76,7 @@ free teams the `extended-virtual-addressing` entitlement, so the companion leave
   too, with the day it stops opening (nothing checks before a game starts). Rebuilding is about a minute on the Mac plus an install; the game files on the device stay.
   To skip the weekly rebuild, sign in to Apple on the device (Slashplayed's **Settings > Signing > Sign
   In to Apple…**, optional): Slashplayed then renews its own signing when a game starts in its last 3
-  days. It's a second sign-in to your Apple ID through a third-party anisette server, so a secondary
+  days, or at once with **Renew Signing Now** there, which needs your loopback VPN on. It's a second sign-in to your Apple ID through a third-party anisette server, so a secondary
   Apple ID on the team is safest. The password is used once and isn't kept; only an Apple token is, in
   the device's keychain, until **Forget Apple Token**.
 - **Trust the developer once.** The first launch on each device fails with "Untrusted Developer".

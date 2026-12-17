@@ -25,6 +25,7 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
 #include <mach-o/loader.h>
+#include <stdatomic.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #import "spapple/spapple.h"
@@ -204,10 +205,18 @@ NSDictionary *sp_apple_profiles(NSString *team, NSString *app, NSString **proble
     NSString *unsaved = nil;
     NSString *state = reply[@"anisette_state"];
     if ([state isKindOfClass:NSString.class] && state.length) {
-        token[@"anisette_state"] = state;
-        NSMutableData *updated = [[NSJSONSerialization dataWithJSONObject:token options:0 error:nil] mutableCopy];
-        OSStatus st = keychain_put(updated);
-        zero(updated);
+        // Only onto the token it was made for: one forgotten or replaced in Settings while this request ran
+        // (a renewal there that gave up waiting leaves it running) stays so.
+        NSMutableData *kept = keychain_get();
+        BOOL same = [parse(kept)[@"token"] isEqual:token[@"token"]];
+        zero(kept);
+        OSStatus st = errSecSuccess;
+        if (same) {
+            token[@"anisette_state"] = state;
+            NSMutableData *updated = [[NSJSONSerialization dataWithJSONObject:token options:0 error:nil] mutableCopy];
+            st = keychain_put(updated);
+            zero(updated);
+        }
         if (st != errSecSuccess)
             unsaved = [NSString stringWithFormat:@"the keychain refused the token's new anisette identity (%d), so it keeps the old one", (int)st];
     }
@@ -232,10 +241,12 @@ NSDictionary *sp_apple_profiles(NSString *team, NSString *app, NSString **proble
 
 // ---- Renewing the app's profiles at launch
 
-NSArray<NSDictionary *> *sp_jit_profiles(NSArray<NSData *> *install, void (^pump)(double), NSString **problem);  // spjit.m
+NSArray<NSDictionary *> *sp_jit_profiles(NSArray<NSData *> *install, BOOL screens, void (^pump)(double), NSString **problem);  // spjit.m
 NSDictionary *sp_profile_plist(NSData *profile);  // spjit.m
 NSString *sp_profile_app_id(NSData *profile);  // spjit.m
 NSString *sp_app_id(void);  // spjit.m
+NSString *sp_device_noun(void);  // spjit.m
+NSString *sp_vpn_check(void (^pump)(double), NSString *noun);  // spvpn.m
 void sp_launch_say(NSString *s);  // launcher.m
 
 static void say(NSString *s) { sp_launch_say([@"renew: " stringByAppendingString:s]); }
@@ -388,10 +399,12 @@ BOOL sp_profiles_need_signin(void) {
     return [read_state(&until) isEqual:@"signin"];
 }
 
-// A sign-in here answers a "signin" word, and forgetting the token takes that back.
+// A sign-in here answers a "signin" word, and forgetting the token takes that back. Renew Signing Now can find the
+// token refused with more than 3 days left: the next launch renews nothing then, so the word is "ok".
 static void signed_in(void) {
     NSDate *until = nil;
-    if ([read_state(&until) isEqual:@"signin"]) write_state(@"signedin", until);
+    if ([read_state(&until) isEqual:@"signin"])
+        write_state(until && until.timeIntervalSinceNow > renew_within ? @"ok" : @"signedin", until);
 }
 
 static void signed_out(void) {
@@ -446,36 +459,60 @@ static BOOL token_refused(NSNumber *code, NSNumber *http) {
 // (SP_RENEW=now: whatever's left; SP_RENEW=off: never), new ones from Apple with the keychain's token, installed
 // by the helper, with copies kept in Library/spprofiles. It never stops the launch: the profiles still have
 // days left, and the start screen says when the next launch can't fix it alone (Library/sprenew.txt).
-void sp_profiles_renew(void (^pump)(double)) {
+//
+// `asked` (Settings' Renew Signing Now) renews whatever's left, with the start screen and its sheet still up, so it
+// waits on no other screen (sp_jit_profiles's `screens`). Returns nil once new profiles are installed, or at a
+// launch when none were due; else why not, for the person, which only `asked` shows.
+static NSString *renew(BOOL asked, void (^pump)(double)) {
     NSString *mode = NSProcessInfo.processInfo.environment[@"SP_RENEW"];
-    if ([mode isEqual:@"off"]) return;
+    if (!asked && [mode isEqual:@"off"]) return nil;
+    BOOL now = asked || [mode isEqual:@"now"];
     prune_copies();
     NSDate *until = sp_profile_expiry();
     double left = until ? until.timeIntervalSinceNow : 0;
-    if (![mode isEqual:@"now"] && until && left > renew_within) {
+    if (!now && until && left > renew_within) {
         write_state(@"ok", until);
-        return;
+        return nil;
     }
+    // "failed" is the start screen's word that the app may stop opening and the next launch tries again: true
+    // only in the last 3 days. Before then, a renewal that was asked for and failed changes nothing.
+    void (^failed)(void) = ^{
+        if (!asked || !until || left <= renew_within) write_state(@"failed", until);
+    };
     // New profiles can't outlast the certificate the app is signed with: when it's what ends the app's signing,
     // asking Apple is no help.
     NSDate *cert = certificate_expiry(signer_certificate());
-    if (![mode isEqual:@"now"] && until && [cert isEqual:until]) {
+    if ((asked || !now) && until && [cert isEqual:until]) {
         say([NSString stringWithFormat:@"the app's signing certificate runs out %@; only a computer can sign it again", day(cert)]);
-        write_state(@"resign", until);
-        return;
+        if (left <= renew_within) write_state(@"resign", until);
+        return @"Slashplayed’s signing certificate runs out then, and renewing can’t extend it. Run Slashplayed Companion "
+               @"again on the computer you set it up with.";
     }
     NSString *appid = sp_app_id();
     NSRange dot = [appid rangeOfString:@"."];
     if (dot.location == NSNotFound) {
         say(@"no App ID in the embedded profile; not renewing");
-        return;
+        return @"Slashplayed can’t tell which team signed it, so it can’t renew its signing.";
     }
     say([NSString stringWithFormat:@"the app's profiles last until %@ (%.1f days)%@", until ? day(until) : @"an unknown day",
-         left / 86400, [mode isEqual:@"now"] ? @"; renewing now (SP_RENEW=now)" : @"; renewing"]);
+         left / 86400, asked ? @"; renewing now (asked in Settings)" : now ? @"; renewing now (SP_RENEW=now)" : @"; renewing"]);
     if (!sp_apple_token_present()) {
         say(@"no Apple token: renewing needs an Apple sign-in on this device");
         write_state(@"signin", until);
-        return;
+        return @"There’s no Apple token on this device. Sign in to Apple, then try again.";
+    }
+    // Asked, the VPN first: the helper installs through it, so without it Apple's profiles would be for nothing.
+    // A launch waits for it later, on its own screen.
+    if (asked) {
+        NSString *vpn = sp_vpn_check(pump, sp_device_noun());
+        if (vpn) return vpn;
+    }
+    // One request at a time: one given up on below may still be running, now that the process can ask again.
+    static atomic_bool asking;
+    if (atomic_exchange(&asking, true)) {
+        say(@"the last request to Apple is still under way");
+        failed();
+        return @"Slashplayed is still waiting for Apple’s last answer. Try again in a minute.";
     }
     // Off the main thread (it blocks on the network), with the launch's pump turning meanwhile. Waited for up to
     // 60 s: past that the launch goes on, since the profiles still have days left, and the next launch retries.
@@ -490,6 +527,7 @@ void sp_profiles_renew(void (^pump)(double)) {
         NSString *w = nil;
         NSNumber *c = nil, *h = nil;
         NSDictionary *g = sp_apple_profiles(team, bundle, &w, &c, &h);
+        atomic_store(&asking, false);
         @synchronized (lock) {
             got = g, why = w, code = c, http = h, done = YES;
         }
@@ -500,8 +538,8 @@ void sp_profiles_renew(void (^pump)(double)) {
         }
         if (CFAbsoluteTimeGetCurrent() > end) {
             say(@"Apple didn't answer within 60 s; the next launch tries again");
-            write_state(@"failed", until);
-            return;
+            failed();
+            return @"Apple didn’t answer. Check the network, then try again.";
         }
         pump(0.05);
     }
@@ -510,19 +548,22 @@ void sp_profiles_renew(void (^pump)(double)) {
         say([NSString stringWithFormat:@"Apple's profiles didn't come after %.2f s (%@%@%@)%@", CFAbsoluteTimeGetCurrent() - t, why,
              code ? [NSString stringWithFormat:@", code %@", code] : @"", http ? [NSString stringWithFormat:@", HTTP %@", http] : @"",
              refused ? @": the token no longer works" : @"; the next launch tries again"]);
-        write_state(refused ? @"signin" : @"failed", until);
-        return;
+        if (refused) write_state(@"signin", until);
+        else failed();
+        // Apple's own words only go to the log: they name the team and its App IDs.
+        return refused ? @"Apple no longer takes this device’s Apple token. Sign in to Apple again, then try again."
+                       : @"Apple didn’t give Slashplayed new signing. Check the network, then try again later.";
     }
     say([NSString stringWithFormat:@"Apple's profiles in %.2f s%@", CFAbsoluteTimeGetCurrent() - t,
          [got[@"remade"] count] ? [NSString stringWithFormat:@", after making %lu lapsed App ID(s) again", (unsigned long)[got[@"remade"] count]] : @""]);
     if (got[@"unsaved"]) say([got[@"unsaved"] stringByAppendingString:@"; installing the profiles anyway"]);
     NSString *problem = nil;
-    NSArray *mine = sp_jit_profiles(@[got[@"app"], got[@"helper"]], pump, &problem);
+    NSArray *mine = sp_jit_profiles(@[got[@"app"], got[@"helper"]], !asked, pump, &problem);
     if (!mine) {
         // Not the launch's problem: the attach right after says what's wrong with the helper, if anything is.
         say([@"the helper didn't install them: " stringByAppendingString:problem ?: @"no reason"]);
-        write_state(@"failed", until);
-        return;
+        failed();
+        return problem ?: @"Slashplayed’s helper couldn’t install the new signing. Try again.";
     }
     [NSFileManager.defaultManager createDirectoryAtPath:copies_dir() withIntermediateDirectories:YES attributes:nil error:nil];
     for (NSString *which in @[@"app", @"helper"]) {
@@ -530,10 +571,30 @@ void sp_profiles_renew(void (^pump)(double)) {
         NSString *uuid = sp_profile_plist(d)[@"UUID"];
         if ([uuid isKindOfClass:NSString.class]) [d writeToFile:[copies_dir() stringByAppendingPathComponent:[uuid stringByAppendingPathExtension:@"mobileprovision"]] atomically:YES];
     }
-    NSDate *now = sp_profile_expiry();
-    say([NSString stringWithFormat:@"renewed: the app's profiles last until %@", now ? day(now) : @"an unknown day"]);
-    write_state(@"ok", now);
-    return;
+    NSDate *renewed = sp_profile_expiry();
+    say([NSString stringWithFormat:@"renewed: the app's profiles last until %@", renewed ? day(renewed) : @"an unknown day"]);
+    write_state(@"ok", renewed);
+    return nil;
+}
+
+void sp_profiles_renew(void (^pump)(double)) { renew(NO, pump); }
+
+// Settings' Renew Signing Now. The tap only leaves its block here, on the main thread; the start screen's wait, on
+// the same thread but outside UIKit's run loop, picks it up and runs the renewal.
+static void (^renew_done)(BOOL, NSString *);
+
+void sp_profiles_renew_ask(void (^done)(BOOL renewed, NSString *message)) { renew_done = [done copy]; }
+
+void sp_profiles_renew_asked(void (^pump)(double)) {
+    void (^done)(BOOL, NSString *) = renew_done;
+    if (!done) return;
+    renew_done = nil;
+    NSDate *before = sp_profile_expiry();
+    NSString *problem = renew(YES, pump);
+    NSDate *after = sp_profile_expiry();
+    // Apple can hand back a profile it already made, with the same last day: not a failure, but not longer.
+    BOOL longer = !problem && after && (!before || [after timeIntervalSinceDate:before] > 60);
+    done(longer, problem ?: longer ? @"Renewed." : @"Apple gave the same signing again, so the date didn’t change.");
 }
 
 // ---- The launcher's own Apple sign-in (opt-in: the start screen's note and Settings' Signing offer it)
@@ -550,7 +611,6 @@ UIViewController *sp_apple_screen(NSString *noun, NSString *server,
                                   void (^answer)(NSString *kind, NSInteger number, NSString *code), void (^cancel)(void),
                                   void (^finish)(void));  // spapplescreen.swift
 void sp_apple_screen_show(UIViewController *screen, NSDictionary *step);  // spapplescreen.swift
-NSString *sp_device_noun(void);  // spjit.m
 
 static void signin_say(NSString *s) { sp_launch_say([@"apple sign-in: " stringByAppendingString:s]); }
 

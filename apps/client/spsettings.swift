@@ -6,7 +6,7 @@
 // whether the email shows and where it's navigated to.
 //
 // Battle.net: whether a sign-in is saved, Show Email, Forget My Sign-In, or Sign In…. Signing: until when the
-// app opens (sp_profile_expiry), Forget Apple Token, when the app has the token it renews that with, and Sign
+// app opens (sp_profile_expiry), Renew Signing Now (spapple.m) and Forget Apple Token, when the app has the token it renews that with, and Sign
 // In to Apple…, the launcher's own sign-in for one (spapple.m), when it has none or Apple stopped taking it. The email is the one
 // value shown, only on a tap (no Face ID, Optic ID, or passcode: it's the person's own device), and only
 // until the app goes to the background, the sheet closes, or a game starts (sp_settings_hide_email). The
@@ -107,6 +107,8 @@ final class Settings: ObservableObject {
     @Published var email: String?  // while shown; nil hides it
     @Published var path: [Page] = []
     @Published var confirmation: Confirmation?
+    @Published var renewing = false  // Renew Signing Now under way: the sheet stays up, so a game can't start under it
+    @Published var renewal: (renewed: Bool, message: String)?  // how the last one ended
     weak var host: UIViewController?
     var scrollTo: ((String) -> Void)?  // set by the list once it's up
     var drill: String?
@@ -171,7 +173,22 @@ final class Settings: ObservableObject {
 
     @objc func hideEmail() { if email != nil { email = nil } }
 
-    func close() { host?.presentingViewController?.dismiss(animated: true) }
+    func close() {
+        guard !renewing else { return }
+        host?.presentingViewController?.dismiss(animated: true)
+    }
+
+    // Renew Signing Now (spapple.m): the start screen's wait runs it, and `done` comes back on the main thread.
+    func renewSigning() {
+        guard !renewing else { return }
+        renewing = true
+        renewal = nil
+        sp_profiles_renew_ask { [weak self] renewed, message in
+            self?.renewing = false
+            self?.renewal = (renewed, message)
+            self?.reload()
+        }
+    }
 
     func addons(_ flavor: String) -> Addons {
         if let a = addonsByFlavor[flavor] { return a }
@@ -186,6 +203,7 @@ final class Settings: ObservableObject {
 
     // Sign In to Apple…: spapple.m's sign-in, full screen over the sheet.
     func appleSignIn() {
+        renewal = nil
         host?.present(sp_apple_signin { [weak self] _ in self?.reload() }, animated: true)
     }
 
@@ -195,6 +213,7 @@ final class Settings: ObservableObject {
             _ = sp_login_forget()
             email = nil
         case .forgetAppleToken:
+            renewal = nil
             say(sp_apple_token_forget())
         case .reset(let flavor):
             say(sp_game_reset(flavor))
@@ -231,7 +250,7 @@ final class Settings: ObservableObject {
     // (the sign-in screen as a launch with no saved sign-in shows it, full screen; it saves nothing),
     // `vpn`, `vpn-other`, `vpn-refused`, `pair`, and `pair-code` (the VPN wait's, with LocalDevVPN installed, as
     // without it, and on cellular data, and the pairing screen's, the last asking for the code; they do nothing), `acknowledgements` (its
-    // page), `license-<file>` (one license's text, e.g. license-rust-std), and `alert-forget-signin`,
+    // page), `renew-signing` (Renew Signing Now tapped: a real renewal), `license-<file>` (one license's text, e.g. license-rust-std), and `alert-forget-signin`,
     // `apple-sign-in` (Sign In to Apple…'s screen: a real sign-in, as a tap's is), `apple-sign-in-code`,
     // `apple-sign-in-texts`, and `apple-sign-in-done` (its 2FA step, by device and by text with made-up
     // numbers, and its end; they sign nothing in), `alert-forget-apple-token`, and `alert-reset` (the
@@ -266,6 +285,7 @@ final class Settings: ObservableObject {
         let states: [String: () -> Void] = [
             "settings": {},
             "signing": { self.scrollTo?("signing") },
+            "renew-signing": { self.scrollTo?("signing"); self.renewSigning() },
             "display": { self.scrollTo?("display") },
             "games": { if let f = self.flavors.first { self.scrollTo?("game-" + f) } },
             "about": { self.scrollTo?("about") },
@@ -341,9 +361,10 @@ final class Settings: ObservableObject {
 
 struct DoneButton: ToolbarContent {
     let settings: Settings
+    var busy = false  // a value, not read from `settings`, so a change of it redraws the button
     var body: some ToolbarContent {
         // .confirm: the system's Done, a checkmark, as UIKit's UIBarButtonSystemItemDone draws it.
-        ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { settings.close() } }
+        ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { settings.close() }.disabled(busy) }
     }
 }
 
@@ -368,7 +389,7 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { DoneButton(settings: settings) }
+            .toolbar { DoneButton(settings: settings, busy: settings.renewing) }
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .acknowledgements: AcknowledgementsView(settings: settings)
@@ -378,6 +399,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .interactiveDismissDisabled(settings.renewing)
         .alert(title, isPresented: Binding(get: { settings.confirmation != nil }, set: { if !$0 { settings.confirmation = nil } }),
                presenting: settings.confirmation) { c in
             // The default (Return, and drawn as the preferred action), as UIKit's preferredAction made it.
@@ -436,8 +458,9 @@ struct SettingsView: View {
 
     // Signing: until when the app opens, and the Apple token it renews that with (spapple.m), which
     // slashplayed-companion pushes or the launcher's own sign-in makes: Sign In to Apple… when there's none
-    // (or Apple stopped taking it), opt-in, its screen saying what it is. The token's forget acts at the tap,
-    // after an alert whose default is Cancel.
+    // (or Apple stopped taking it), opt-in, its screen saying what it is; Renew Signing Now when there's one that
+    // works, so nobody has to wait for the last 3 days. The token's forget acts at the tap, after an alert
+    // whose default is Cancel.
     private var signing: some View {
         Section {
             if let until = settings.now.signedUntil {
@@ -447,14 +470,30 @@ struct SettingsView: View {
             if !settings.now.appleToken || settings.now.needsSignIn {
                 Button("Sign In to Apple…") { settings.appleSignIn() }
             }
+            if settings.now.appleToken && !settings.now.needsSignIn {
+                Button { settings.renewSigning() } label: {
+                    HStack {
+                        Text(settings.renewing ? "Renewing Signing…" : "Renew Signing Now")
+                        if settings.renewing {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(settings.renewing)
+            }
+            if let renewal = settings.renewal {
+                Text(renewal.message).font(.subheadline).foregroundStyle(renewal.renewed ? Color.secondary : .red)
+            }
             if settings.now.appleToken {
                 Button("Forget Apple Token", role: .destructive) { settings.confirmation = .forgetAppleToken }
+                    .disabled(settings.renewing)
             }
         } header: {
             Text("Signing")
         } footer: {
             Text(settings.now.appleToken && !settings.now.needsSignIn
-                 ? "Slashplayed renews its signing itself in the last 3 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
+                 ? "Slashplayed renews its signing itself in the last 3 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password. To renew it sooner, turn on your loopback VPN and tap Renew Signing Now."
                  : settings.now.appleToken
                  ? "Apple no longer takes this device’s Apple token. Sign in to Apple again, or run Slashplayed Companion before then, to keep Slashplayed opening."
                  : "Run Slashplayed Companion again before then to keep Slashplayed opening. Or sign in to Apple here, optionally, so Slashplayed renews its signing itself: a second sign-in to your Apple ID, through a third-party server.")

@@ -135,6 +135,16 @@ the app stops opening), which the start screen and Settings read to say when the
 offer Sign In to Apple… when the token is missing or refused. Without a token and with no sign-in on the
 device (a Mac companion's install), nothing is renewed and the companion re-signs as before.
 
+**Renew Signing Now** (Settings > Signing, shown when there's a token Apple still takes) is the same renewal
+whatever time is left. A tap runs inside UIKit's run loop, where the launcher's pump does nothing, so it
+only leaves a block (`sp_profiles_renew_ask`) that the start screen's wait picks up and runs
+(`sp_profiles_renew_asked`, `spstart.m`). With the start screen and the sheet up no other screen can be
+presented, so nothing waits on the person: the VPN is checked first, before Apple is asked
+(`sp_vpn_check`), and its being off, or a headset not yet paired, is what Settings says. The sheet can't be
+closed until it ends. A failure with more than 3 days left isn't written to `Library/sprenew.txt`, since the
+next launch wouldn't retry it; a refused token is, so Settings offers the sign-in. Apple can give back the
+profiles it already made, and Settings says when the date didn't change.
+
 **The launcher's Apple sign-in** is the token's other source, opt-in: the Mac companion signs through
 Xcode, whose Apple session is in Xcode's own keychain group and bound to the Mac's anisette identity, so
 it has no token to give a device (every Vision Pro is set up that way), and a pushed token Apple stops

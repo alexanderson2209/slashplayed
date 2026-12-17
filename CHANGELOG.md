@@ -6,6 +6,12 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Slashplayed's Settings has Renew Signing Now, under Signing: it renews the app's signing whenever you
+  like, instead of waiting for a game to start in the last 3 days. It needs the Apple token (Sign In to
+  Apple…) and your loopback VPN on.
+
 ### Changed
 
 - Slashplayed no longer requires LocalDevVPN, which Apple took off the App Store. Any loopback VPN on

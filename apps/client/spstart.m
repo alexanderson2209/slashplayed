@@ -203,7 +203,12 @@ NSString *sp_pick_flavor(NSArray<NSString *> *flavors, NSSet<NSString *> *instal
         say([@"drill: SP_START_DRILL=" stringByAppendingString:drill]);
         sp_start_settings(screen, drill);
     }
-    while (!picked) ui(0.1);
+    // Settings' Renew Signing Now runs here, not in its tap: a tap is inside UIKit's run loop, where the pump the
+    // renewal waits with does nothing (spuikit.m's sp_uikit_pump).
+    while (!picked) {
+        sp_profiles_renew_asked(ui);
+        ui(0.1);
+    }
     say([NSString stringWithFormat:@"picked %@%@", picked, [installable containsObject:picked] ? @" (to install)" : @""]);
     // A game starts: the email hides (the sheet, if a tap got past it, goes with the screen below anyway).
     sp_settings_hide_email();

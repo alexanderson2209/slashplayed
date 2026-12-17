@@ -56,7 +56,7 @@ static void say(NSString *s) {
 void sp_launch_say(NSString *s) { say(s); }  // spjit.m, sppair.m, and spvpn.m log through it
 NSString *sp_jit_attach(void (^pump)(double));  // spjit.m
 void sp_net_wait(void (^pump)(double), NSString *region);  // spvpn.m
-NSArray<NSDictionary *> *sp_jit_profiles(NSArray<NSData *> *install, void (^pump)(double), NSString **problem);  // spjit.m
+NSArray<NSDictionary *> *sp_jit_profiles(NSArray<NSData *> *install, BOOL screens, void (^pump)(double), NSString **problem);  // spjit.m
 NSString *sp_apple_token_import(void);  // spapple.m
 NSString *sp_apple_token_describe(void);  // spapple.m
 NSString *sp_signer_record(void);  // spapple.m
@@ -76,7 +76,7 @@ static NSString *profiles_drill(void (^pump)(double)) {
     }
     say([NSString stringWithFormat:@"profiles drill: %lu to install", (unsigned long)install.count]);
     NSString *problem = nil;
-    NSArray *mine = sp_jit_profiles(install, pump, &problem);
+    NSArray *mine = sp_jit_profiles(install, YES, pump, &problem);
     if (mine) say([NSString stringWithFormat:@"profiles drill: %lu of this app's on the device", (unsigned long)mine.count]);
     return problem;
 }
