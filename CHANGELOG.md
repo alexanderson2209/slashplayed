@@ -12,6 +12,9 @@ All notable changes to Slashplayed are documented here. The format is based on
   iPhone, or Vision Pro: turn on Copy Addons from This Mac in the companion's Settings > Games. Updates
   follow on their own while the companion is open and the device is connected, and at Play. An addon you
   remove on the Mac is removed from the device too. Addons Slashplayed installed on the device stay its own.
+- Slashplayed's Settings has Renew Signing Now, under Signing: it renews the app's signing whenever you
+  like, instead of waiting for a game to start in the last 3 days. It needs the Apple token (Sign In to
+  Apple…) and your loopback VPN on.
 
 ### Changed
 

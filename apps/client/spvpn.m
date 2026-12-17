@@ -180,6 +180,27 @@ static void turn_on(UIViewController *screen) {
 
 // ---- the wait
 
+// Settings' Renew Signing Now: the same connect with no screen and no wait, since the start screen and its sheet
+// are up (the root would refuse another screen) and the person can simply tap again. Off the main thread, as
+// a VPN that's off takes the connect's whole 3 s to say so. Nil when it goes through, else what to do.
+NSString *sp_vpn_check(void (^pump)(double), NSString *noun) {
+    int (^try)(void) = ^int {
+        static atomic_int got;
+        atomic_store(&got, -1);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ atomic_store(&got, sp_vpn_errno()); });
+        int e;
+        while ((e = atomic_load(&got)) < 0) pump(0.05);
+        return e;
+    };
+    int err = try();
+    if (err == ECONNREFUSED && search(pump)) err = try();
+    if (!err) return nil;
+    say([NSString stringWithFormat:@"%@: errno %d (%s); not waiting", sp_vpn_endpoints().firstObject, err, strerror(err)]);
+    if (err == ECONNREFUSED)
+        return [NSString stringWithFormat:@"Your loopback VPN is on, but this %@ has to be on Wi-Fi too. Join a Wi-Fi network, then try again.", noun];
+    return @"Turn on your loopback VPN (LocalDevVPN, if you have it), then try again.";
+}
+
 // Returns nil once a connect through the VPN works, right away when it's on. Else it shows the screen
 // and waits, as long as it takes (the person can always leave the app), with *pump then UIKit's. A
 // problem, for the person, only when there's no screen to wait on.

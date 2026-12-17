@@ -30,6 +30,7 @@ void sp_launch_say(NSString *s);  // launcher.m
 void (^sp_launch_uikit(void))(double);  // launcher.m
 NSData *sp_pair_headset(NSString *path, void (^pump)(double), NSString **problem);  // sppair.m
 NSString *sp_vpn_wait(void (^*pump)(double), NSString *noun);  // spvpn.m
+NSString *sp_vpn_check(void (^pump)(double), NSString *noun);  // spvpn.m
 int sp_vpn_errno(void);  // spvpn.m
 NSArray<NSString *> *sp_vpn_endpoints(void);  // spvpn.m
 BOOL sp_vpn_search(void (^pump)(double));  // spvpn.m
@@ -177,8 +178,10 @@ static NSString *summary(NSDictionary *reply) { return reply[@"summary"] ?: @"no
 // The helper's session: the pairing record (on the headset made here when there's none), LocalDevVPN, and a
 // status request through the tunnel, which says whether the device accepts the record and whether the disk
 // image is mounted. Nil once the status came back ok (`*pairing` and `*status` set), else what went wrong,
-// for the person. `*pump` may be swapped for UIKit's (the headset's pairing screen).
-static NSString *session(void (^*pump)(double), NSData **pairing_out, NSDictionary **status_out) {
+// for the person. `*pump` may be swapped for UIKit's (the headset's pairing screen). Without `screens` (the
+// start screen is up, and the root can't present another) nothing waits on the person: the VPN being off, or a
+// headset with no pairing, is the problem it returns.
+static NSString *session(BOOL screens, void (^*pump)(double), NSData **pairing_out, NSDictionary **status_out) {
     NSString *noun = sp_device_noun();
     NSString *library = [NSHomeDirectory() stringByAppendingPathComponent:@"Library"];
     NSString *record = [library stringByAppendingPathComponent:@"sppairing.plist"];
@@ -196,6 +199,7 @@ static NSString *session(void (^*pump)(double), NSData **pairing_out, NSDictiona
         if (!pairing) {
             say(@"no pairing record (Library/sppairing.plist)");
 #if TARGET_OS_VISION
+            if (!screens) return @"Slashplayed needs to pair with this Vision Pro first. Start a game, which pairs it, then try again.";
             // LocalDevVPN first (spvpn.m): without it pair-setup could still reach the service by the
             // headset's own address, but the record's tunnel never comes up, and each try would leave the
             // person another paired host under Remote Devices.
@@ -211,7 +215,7 @@ static NSString *session(void (^*pump)(double), NSData **pairing_out, NSDictiona
                     @"your Mac and play once with this %@ connected by USB: it pairs it.", noun, noun];
 #endif
         }
-        if ((problem = sp_vpn_wait(pump, noun))) return problem;
+        if ((problem = screens ? sp_vpn_wait(pump, noun) : sp_vpn_check(*pump, noun))) return problem;
         say([NSString stringWithFormat:@"pairing record: %lu bytes", (unsigned long)pairing.length]);
         // Once more when a started helper never answered: right after a renewal installed the helper's own new
         // profile, one start in about seven did that (iPhone, iOS 27), and the next start answered at once. The
@@ -299,7 +303,8 @@ NSString *sp_app_id(void) {
 // itself signed with no host: iOS opens an app on any valid installed profile for its App ID, not only the
 // one it embeds (research/isideload, "Profile-only refresh").
 // Only this app's own profiles are installed: one for another App ID is refused here, before the helper.
-NSArray<NSDictionary *> *sp_jit_profiles(NSArray<NSData *> *install, void (^pump)(double), NSString **problem) {
+// `screens`: whether it may put up the VPN's and pairing screens and wait on them (session).
+NSArray<NSDictionary *> *sp_jit_profiles(NSArray<NSData *> *install, BOOL screens, void (^pump)(double), NSString **problem) {
     NSString *app = sp_app_id(), *helper = [app stringByAppendingString:@".helper"];
     if (!app) { *problem = @"Slashplayed couldn't read its own App ID from its signature."; return nil; }
     for (NSData *profile in install) {
@@ -312,7 +317,7 @@ NSArray<NSDictionary *> *sp_jit_profiles(NSArray<NSData *> *install, void (^pump
     }
     NSData *pairing = nil;
     NSDictionary *status = nil;
-    if ((*problem = session(&pump, &pairing, &status))) return nil;
+    if ((*problem = session(screens, &pump, &pairing, &status))) return nil;
     NSDictionary *reply = sp_jit_request(@{@"op": @"profiles", @"pairing": pairing, @"endpoints": ENDPOINTS,
                                            @"install": install ?: @[]}, 60, pump);
     if (reply) say([@"profiles: " stringByAppendingString:summary(reply)]);
@@ -349,7 +354,7 @@ NSString *sp_jit_attach(void (^pump)(double)) {
     NSString *library = [NSHomeDirectory() stringByAppendingPathComponent:@"Library"];
     NSData *pairing = nil;
     NSDictionary *status = nil;
-    NSString *problem = session(&pump, &pairing, &status);
+    NSString *problem = session(YES, &pump, &pairing, &status);
     if (problem) return problem;
     // After the session: its wait for LocalDevVPN may have found RemotePairing on another port (spvpn.m).
     NSArray *endpoints = ENDPOINTS;
