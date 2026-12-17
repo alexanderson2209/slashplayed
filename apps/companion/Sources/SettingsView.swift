@@ -145,6 +145,20 @@ struct SettingsView: View {
             } footer: {
                 caption("Off: the game streams its data from Blizzard. On: Play copies this Mac's files first (Classic Era about 25 GB, Retail about 150 GB).")
             }
+            Section {
+                ForEach(pipeline.devices) { device in
+                    let _ = pipeline.gamesRevision
+                    Toggle(device.name, isOn: Binding(
+                        get: { device.copiesAddons && !none },
+                        set: { pipeline.setCopiesAddons($0, for: device) }))
+                        .toggleStyle(.switch)
+                        .disabled(none)
+                }
+            } header: {
+                Text("Copy Addons from This Mac")
+            } footer: {
+                caption("On: addons installed on this Mac, such as by the CurseForge app, are copied at Play, and while this app is open and the device is connected. Ones you remove here are removed there. Addons Slashplayed installed on the device aren't changed.")
+            }
         }
     }
 

@@ -153,6 +153,15 @@ struct Device: Identifiable, Hashable {
         defaults.set(on, forKey: copyGameFilesKey)
     }
 
+    /// UserDefaults key of whether the Mac's addons are copied to the device (MacAddons): a Bool.
+    var copyAddonsKey: String { "copyAddons.\(udid)" }
+
+    /// Whether this Mac's addons are copied to the device, at Play and while the companion is open. Off until
+    /// it's turned on: the Mac's copy of an addon replaces the device's.
+    var copiesAddons: Bool { UserDefaults.standard.bool(forKey: copyAddonsKey) }
+
+    func setCopiesAddons(_ on: Bool) { UserDefaults.standard.set(on, forKey: copyAddonsKey) }
+
     /// Set once the devices known before copying became a choice were given it.
     static let copyGameFilesSettledKey = "copyGameFilesSettled"
 

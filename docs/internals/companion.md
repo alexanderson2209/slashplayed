@@ -45,6 +45,15 @@ they've chosen for the device, whether or not the game is installed on the Mac:
    sends only `.build.info` and the configs its row names. **Copy Game Files from This Mac**, a per-device
    choice, copies the Mac's store instead, only the archives the device's games use. See [Game data on the
    device](#game-data-on-the-device).
+   **Copy Addons from This Mac**, another per-device choice, copies the install's addon folders
+   (`MacAddons.swift`), so what the CurseForge app updates on the Mac reaches the device: at Play, and from
+   the companion's 15 s device check once the Mac's folders have changed and settled (`MacAddons.Watch`),
+   on a task of its own that Play takes over from. A game the device has nothing of yet is left until it
+   does. It skips Slashplayed's own addons and the folders in the device's `Library/spaddons-<flavor>.json`
+   ([The addons](device-app.md#the-addons)). It remembers the folders it copied, per device and game; one
+   that's gone from the Mac goes in `Library/spaddons-delete-<flavor>.txt`, for the launcher to delete at its
+   next start. An AddOns folder that can't be read deletes nothing. devicectl's
+   `--remove-existing-content` isn't used: it empties the destination's parent, every other addon included.
 6. **Launch and load.** At every launch the helper, on the device, attaches to the app and services one
    stop, the JIT prepare ([Running the client](loading.md)), then detaches, and the launcher loads the
    client with spguest ([Loading the client](loading.md#loading-the-client-spguest)). The Mac isn't
