@@ -100,9 +100,30 @@ Each game's **Addons** in Slashplayed's Settings (the gear on the start screen) 
   names) can be updated from it: its Update replaces your copy with the catalog's.
 - **Open AddOns Folder** opens the folder in Files.
 
-Changes apply the next time the game starts. Addons only on CurseForge or Wago aren't in the catalog; add
-those in Files. When you quit a game (Exit Game or Quit), Slashplayed opens again on its start screen, so
+Changes apply the next time the game starts. Addons only on CurseForge or Wago aren't in the catalog; copy
+them from a Mac (below), or add them in Files. When you quit a game (Exit Game or Quit), Slashplayed opens again on its start screen, so
 you can change addons and play again without closing the app. That needs the loopback VPN on, as playing does.
+
+### CurseForge addons, from a Mac
+
+CurseForge's own Mac app can install and update its addons, and the companion can copy them to the device:
+
+1. Install the game on the Mac with Battle.net, and the addons with the CurseForge app. Turn on its automatic
+   updates for the game.
+2. In the companion's **Settings > Games**, turn on **Copy Addons from This Mac** for the device.
+
+The game has to have been on the device first: play it there once, or press Play in the companion. The
+companion copies new and updated addons at Play, and while it's open and the device is connected.
+**File > Copy Addons** copies them now. A game that's already running loads them at its next start, or
+`/reload`. The Mac's copy of an addon replaces the device's, except for addons Slashplayed installed there,
+which it updates itself: to use the Mac's copy of one of those, remove it in Slashplayed's Settings first.
+Addon settings aren't copied.
+
+To remove an addon you copied this way, remove it on the Mac, in the CurseForge app. Once the companion has
+seen that, Slashplayed deletes it from the device the next time it starts. It only deletes addons this Mac
+copied there, and leaves their saved settings. Deleting one only on the device isn't enough: while the Mac
+has it, Play copies it again. If you turn **Copy Addons from This Mac** off, the addons already copied stay,
+and you can delete them in Files.
 
 ## Copying game files from the Mac
 

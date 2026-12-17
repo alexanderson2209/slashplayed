@@ -21,7 +21,7 @@ the owner asks for it.
   `ClientAssembly.swift` (the device app, which holds no game), `ClientBuild.swift` (its build and install,
   and each game's unchanged slice copied into the device's `Library/spgames` when the device's is missing or
   older), `BindCheck.swift` (each slice's imports against the shims, before it's copied), `Signing.swift`,
-  `GameStore.swift`/`GameFiles.swift` (archive selection, sync), `BlizzardCDN.swift` (the
+  `GameStore.swift`/`GameFiles.swift` (archive selection, sync), `MacAddons.swift` (the Mac's addons, copied to the device), `BlizzardCDN.swift` (the
   patch service and CDN: version rows, configs, and the client's arm64 slice), `ClientLauncher.swift`
   (launch, following the on-device prepare), `TokenRelay.swift`, `Pairing.swift` (the device's
   RemotePairing record over USB, through idevice, and lockdown's free space), `DeveloperDiskImage.swift` (Xcode's DDI into the
@@ -124,7 +124,7 @@ Blizzard's CDN into `$TMPDIR`); nothing from them is ever written into the repo.
 Companion launch flags for headless work: `-play` (Play the game the menu by Play picks, signed in on
 the device; add `-skip-intro` to start without the intro movie or Retail's Screen Narrator question, as
 `SP_SKIP_INTRO=1` does for `apps/client/run.sh`; it sets them in the device's `Config.wtf`, so they stay
-skipped there), `-update`, `-sync`, `-pull-logs`, `-export-diagnostics`, `-setup-step <n>`,
+skipped there), `-update`, `-sync`, `-copy-addons`, `-pull-logs`, `-export-diagnostics`, `-setup-step <n>`,
 `-check-for-updates`, `-pair` (Pair Again: an iPad or iPhone on USB gets a new RemotePairing record;
 the headset's is cleared, so its next launch pairs). These act inside the running
 GUI app, which doesn't quit afterwards: follow `~/Library/Logs/Slashplayed/companion.txt` and quit it.

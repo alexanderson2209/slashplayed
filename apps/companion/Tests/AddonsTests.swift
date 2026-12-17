@@ -18,6 +18,26 @@ final class AddonsTests: XCTestCase {
 
     override func tearDownWithError() throws { try? FileManager.default.removeItem(at: root) }
 
+    // ---- the Mac's removed addons
+
+    /// The companion's list deletes just the folders it names in AddOns: nothing outside it, none of
+    /// Slashplayed's own, and none its record owns, then goes.
+    func testDeletesWhatTheMacListed() throws {
+        let list = root.appending(path: "Library/spaddons-delete-retail.txt")
+        XCTAssertNil(sp_addons_delete_listed(game.path, record.path, list.path))
+        for name in ["Scrap/Libs", "_NPCScan", "Grid2", "SPMovie", "Kept", "../WTF"] {
+            try FileManager.default.createDirectory(at: addons.appending(path: name), withIntermediateDirectories: true)
+        }
+        try FileManager.default.createDirectory(at: list.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"addons": [{"id": "grid2", "folders": ["Grid2"]}]}"#.utf8).write(to: record)
+        try Data("Scrap\n_NPCScan\ngrid2\nGrid2\nSPMovie\n../WTF\n..\n.\nNotThere\n\n".utf8).write(to: list)
+        XCTAssertEqual(sp_addons_delete_listed(game.path, record.path, list.path),
+                       "deleted 2 the Mac removed (Scrap _NPCScan), skipped 6")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: addons.path).sorted(), ["Grid2", "Kept", "SPMovie"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: game.appending(path: "Interface/WTF").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: list.path))
+    }
+
     // ---- making zips
 
     /// A zip of stored entries, each name as given (unsafe ones included), with Unix modes when given.

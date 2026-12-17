@@ -14,7 +14,7 @@
 // every game it lists, the ones the device has nothing of as "Install <game>" (sp_games).
 // First it deletes the game files the Mac companion listed in Library/spdelete.txt (devicectl can't
 // delete): CASC index files a patch replaced, before the client opens the indexes, and archives no
-// ticked game uses. Then it writes the space left on the device to Library/spfree.txt, for the companion's
+// ticked game uses. So are the addons removed on the Mac (sp_addons_delete_all_listed). Then it writes the space left on the device to Library/spfree.txt, for the companion's
 // free space and its check that a copy fits (write_free_space). It retires a Library/spgames file that isn't
 // a client spguest can load (an image an older Slashplayed assembled and signed there, an MH_BUNDLE, or a cut
 // short copy: sp_slice_retire, which also deletes what an older one's signing left beside it), and deletes the
@@ -46,7 +46,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #import <Security/Security.h>
-#import "spaddons.h"  // sp_addons_background, sp_addons_hold
+#import "spaddons.h"  // sp_addons_delete_all_listed, sp_addons_background, sp_addons_hold
 #import "spcdn.h"  // sp_table_row, sp_build_info_for_image, sp_flavor_info, sp_slice_retire
 
 static void say(NSString *s) {
@@ -684,6 +684,7 @@ int main(int argc, char **argv) {
     NSString *sys = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/libspSystem.dylib"];
     if (!dlopen(sys.fileSystemRepresentation, RTLD_NOW)) say([NSString stringWithFormat:@"no console log: %s", dlerror()]);
     delete_listed();
+    sp_addons_delete_all_listed([flavor_entries() valueForKey:@"id"]);
     write_free_space();
     forget_identity();
     NSString *appleToken = sp_apple_token_import();
