@@ -66,6 +66,12 @@ NSString *_Nullable sp_addons_install(NSDictionary *entry, NSString *flavor, NSD
 NSString *_Nullable sp_addons_remove(NSString *ident, NSString *game, NSString *record, NSString *staging,
                                      NSString *_Nullable *_Nonnull problem);
 
+// Deletes the addon folders the Mac companion listed in `list` (Library/spaddons-delete-<flavor>.txt, one name
+// per line: addons it copied here that are gone from the Mac, which devicectl can't delete), then the list. A
+// line that isn't a plain folder name, Slashplayed's own addons, and a folder `record` owns are skipped. A line
+// for the log; nil with no list.
+NSString *_Nullable sp_addons_delete_listed(NSString *game, NSString *record, NSString *list);
+
 // Stores the latest release of each GitHub-linked addon in `record` as its "latest" (fetching each repo's latest
 // release), for sp_addons_list's update. A line for the log.
 NSString *sp_addons_check_github(NSString *record, NSString *flavor, SPFetch fetch);
@@ -92,6 +98,9 @@ void sp_addons_set_auto(BOOL on);
 // game's GitHub links, and with sp_addons_auto the updates of what Slashplayed installed. In the background,
 // logged, never on the screen.
 void sp_addons_background(NSArray<NSString *> *flavors);
+
+// sp_addons_delete_listed for each game (launcher.m, at its start, before anything reads AddOns).
+void sp_addons_delete_all_listed(NSArray<NSString *> *flavors);
 
 // After this, nothing is swapped into any game's AddOns (an install's files are left in staging, and it fails):
 // the launcher calls it once a game is picked, since the game reads its AddOns from then on, in this process.

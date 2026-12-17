@@ -776,6 +776,31 @@ NSString *sp_addons_remove(NSString *ident, NSString *game, NSString *record, NS
     return [NSString stringWithFormat:@"removed %@ (%@)", ident, gone.count ? [gone componentsJoinedByString:@" "] : @"no folders left"];
 }
 
+NSString *sp_addons_delete_listed(NSString *game, NSString *record, NSString *list) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *text = [NSString stringWithContentsOfFile:list encoding:NSUTF8StringEncoding error:nil];
+    if (!text) return nil;
+    NSMutableSet<NSString *> *owned = [NSMutableSet set];
+    for (NSDictionary *a in record_read(record))
+        for (NSString *f in a[@"folders"])
+            if ([f isKindOfClass:NSString.class]) [owned addObject:f.lowercaseString];
+    NSMutableArray<NSString *> *gone = [NSMutableArray array];
+    unsigned long skipped = 0;
+    for (NSString *name in [text componentsSeparatedByString:@"\n"]) {
+        if (!name.length) continue;
+        // Not folder_name_ok: the Mac's addons can have names the catalog's can't (_NPCScan). With no slash and
+        // no leading dot, it's a folder in AddOns whatever it says.
+        if ([name containsString:@"/"] || [name hasPrefix:@"."] || ours(name) || [owned containsObject:name.lowercaseString]) {
+            skipped++;
+            continue;
+        }
+        if ([fm removeItemAtPath:[addons_dir(game) stringByAppendingPathComponent:name] error:nil]) [gone addObject:name];
+    }
+    [fm removeItemAtPath:list error:nil];
+    return [NSString stringWithFormat:@"deleted %lu the Mac removed%@, skipped %lu", (unsigned long)gone.count,
+                                      gone.count ? [NSString stringWithFormat:@" (%@)", [gone componentsJoinedByString:@" "]] : @"", skipped];
+}
+
 // ---- the device's: paths, the queue, and the start screen's check
 
 static NSString *const catalog_url = @"https://paulstraw.github.io/slashplayed-addons/addons.json";
@@ -899,6 +924,14 @@ void sp_addons_run(NSString *flavor, NSString *action, NSString *argument, void 
         if (problems.count) problem = [problems componentsJoinedByString:@"\n\n"];
         dispatch_async(dispatch_get_main_queue(), ^{ done(problem); });
     });
+}
+
+void sp_addons_delete_all_listed(NSArray<NSString *> *flavors) {
+    for (NSString *flavor in flavors) {
+        NSString *list = home([NSString stringWithFormat:@"Library/spaddons-delete-%@.txt", flavor]);
+        NSString *line = sp_addons_delete_listed(game_path(flavor), record_path(flavor), list);
+        if (line) say([NSString stringWithFormat:@"%@: %@", flavor, line]);
+    }
 }
 
 // The start screen's check, at most every 3 hours: the catalog, then each game's GitHub links, and with

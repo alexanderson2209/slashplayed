@@ -50,6 +50,8 @@ struct CompanionApp: App {
                 Button("Copy Game Files") { pipeline.copyGameFiles() }
                     .keyboardShortcut("u")
                     .disabled(pipeline.isBusy || Flavor.installed.isEmpty)
+                Button("Copy Addons") { pipeline.copyAddons() }
+                    .disabled(pipeline.isBusy || Flavor.installed.isEmpty)
                 Button("Update Client") { pipeline.updateClient() }
                     .keyboardShortcut("b")
                     .disabled(pipeline.isBusy)
@@ -138,6 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("-play") { Pipeline.shared.play() }
         // -sync: copy game files at startup (for testing without a Battle.net login).
         if CommandLine.arguments.contains("-sync") { Pipeline.shared.copyGameFiles() }
+        // -copy-addons: copy this Mac's addons to the device (MacAddons).
+        if CommandLine.arguments.contains("-copy-addons") { Pipeline.shared.copyAddons() }
         // -update: copy each game's newer client, and rebuild and install the app if it needs it.
         if CommandLine.arguments.contains("-update") { Pipeline.shared.updateClient() }
         // -pair: Pair Again (the iPad's or iPhone's RemotePairing record made over USB and sent; the headset's cleared).

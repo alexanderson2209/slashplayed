@@ -10,7 +10,8 @@ client](loading.md#loading-the-client-spguest)), and the app's main executable i
 (`apps/client/launcher.m`) that:
 
 1. tidies up: deletes the game files the companion listed in `Library/spdelete.txt` (devicectl can't
-   delete files), writes the device's free space to `Library/spfree.txt` (with and without the space iOS
+   delete files) and the addons it listed in `Library/spaddons-delete-<flavor>.txt` ([The
+   addons](#the-addons)), writes the device's free space to `Library/spfree.txt` (with and without the space iOS
    can clear; lockdown, all the Mac can read, gives only the second, so the companion adds the difference
    to lockdown's figure, `FreeSpace.now`), and retires a `Library/spgames` file spguest can't load
    ([spguest](loading.md#loading-the-client-spguest));
@@ -331,3 +332,8 @@ SPKeyboard, and a folder added by hand only when the person taps Update on a cat
 Every operation runs on one serial queue. The start screen starts a check in the background (at most every
 3 hours: the catalog, GitHub links' latest releases, and with Update Automatically on, the updates),
 and once a game is picked `sp_addons_hold` stops any swap, since the game reads `AddOns/` from then on.
+
+**Addons copied from a Mac** (the companion's **Copy Addons from This Mac**, `MacAddons.swift`) are folders
+added by hand to the app: listed, never updated by it. The ones removed on the Mac come as a list of names,
+`Library/spaddons-delete-<flavor>.txt`, which `sp_addons_delete_listed` deletes at the launcher's start. It
+takes plain folder names only, and skips Slashplayed's own addons and any folder its record owns.
