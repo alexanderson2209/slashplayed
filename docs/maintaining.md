@@ -36,6 +36,25 @@ companion, `seed-client.sh`, and the device itself all put the same unchanged ar
 `Library/spgames/`, and the launcher loads it with spguest (`apps/client/spguest.c`; its test is
 `apps/client/guesttest/`, which CI runs).
 
+## An unsigned IPA
+
+`scripts/release/ipa.sh` packs the iPhone and iPad app as an unsigned `.ipa`, for LiveContainer, or a
+sideloader such as SideStore or AltStore. Whichever imports it signs it, so building one needs no team,
+certificate, or profile. It takes the app from a built companion, so once your Mac is set up to build that
+([CONTRIBUTING.md](../CONTRIBUTING.md)), from the repo's folder:
+
+```sh
+apps/companion/build.sh    # first, and again after any change: the IPA holds what this last built
+scripts/release/ipa.sh "build/companion/Slashplayed Companion.app/Contents/Resources" build/Slashplayed.ipa
+```
+
+A third argument sets the bundle ID (`com.strawdynamics.slashplayed` without one). An app installed under
+another bundle ID than the one you have is a second app, with its own empty container. The IPA holds no game
+and nothing of Blizzard's. LiveContainer runs the JIT helper only with its Helper Process Support on;
+without it, use StikDebug.
+
+The IPA hasn't been tried on a device yet, and no release includes one.
+
 ## Opt-in tests
 
 Some companion tests are off by default because they compare against your own game install or

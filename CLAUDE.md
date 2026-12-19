@@ -94,7 +94,7 @@ the owner asks for it.
   `platform.sh` (`SP_PLATFORM`), `flavor.sh` (`SP_FLAVOR`: `classic_era`, `anniversary`, `classic`
   (MoP Classic, `_classic_`, not Classic Era), `retail`; `SP_INSTALL`); `recon/` for maintainers
   (`regen.sh`, `bucket.py`, `gen_stubs.py`, `verify_binds.py`, `check_exports.py`, `check-patch.sh`);
-  `release/` (`release.sh`, `appcast-merge.sh`, `update-test.sh`).
+  `release/` (`release.sh`, `appcast-merge.sh`, `update-test.sh`, `ipa.sh`).
 - `research/{jittest,loadertest,metaltest,dlopentest}`: the experiments, each with a README; `docs/research.md`.
   `research/guestloadtest/` is a README only: its loader and toy are `apps/client/spguest.*` and `guesttest/`.
 - `work/`, `build/`: gitignored output. `work/` holds thinned clients and game data: never commit it.
