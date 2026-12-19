@@ -336,6 +336,12 @@ has no menu buttons to tap, so the addon offers the keyboard's, then reloads, si
 code from the addon's. Interact and Jump click the controller layout's own buttons, which work while hidden. The shim's joystick is a gamepad to the game, so the addon puts itself away for a
 button or stick the joystick hasn't got, not for a connection: transparent at once (allowed in combat), and
 hidden by the state driver outside combat. The normal bars are hidden only once something is assigned.
+A tap picks a bag item up, as a left click does, and the right click that equips it is a two-finger tap, so
+the addon shows a button for what the item can do (`createItemBar`). It goes by the item on the cursor, else by
+the last bag button touched (the game's `ContainerFrameItemButton.EnterButton`): BagPad's window grows on the
+touch, which moves the item away before the tap ends, so nothing is picked up. The button is a secure `/use` of the
+item's slot, after letting go of the item, and it's hidden in combat, at the bank, mail, trade, and auction
+house (where a use moves the item instead), and for a sale the game would ask about first.
 `addon/test/sptouchbars.lua` tests it, the layout too, against a mock that refuses what the game blocks in
 combat. `art/` has its texture's source.
 

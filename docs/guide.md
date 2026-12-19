@@ -70,6 +70,10 @@ offers the controller's again when you use one. Either way the screen reloads. T
 - Holding **Ctrl**, **Alt**, or **Shift** shows another set of round buttons, and so does the arrows button.
   In the panel, **Layer** picks the set you're filling.
 - **Interact** talks, loots, or attacks, **Target** picks the next enemy, and **Jump** jumps.
+- To equip, use, open, or sell something in your bags, tap it, then tap the big button that appears.
+  **Put Back** returns an item you picked up to its slot. Tap an item you're wearing, then **Unequip**, to take it off. Outside
+  combat only: in a fight, use items from the utility bar. A two-finger tap on an item is a right click, which
+  does the same at once.
 - After you put new spells on your action bars, **More... > Fill empty buttons from my bars** adds them.
 - Your normal action bars hide once there's something on a button, and keep what's on them. To show
   them too, use **More... > Default bars** in the panel.

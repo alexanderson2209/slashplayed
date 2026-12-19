@@ -21,7 +21,7 @@ All notable changes to Slashplayed are documented here. The format is based on
 - In WoW Forever on an iPad or iPhone, a new addon, SPTouchBars, puts big round spell buttons by your right
   thumb, a bar for potions, food, and macros, and buttons to interact, jump, and pick a target. Turn it on in
   AddOns on the character screen. It starts with what's on your action bars; type `/sptouch` in the game to
-  change and arrange it.
+  change and arrange it. Tap an item in your bags, and it shows a button to equip, use, open, or sell it.
 
 ### Changed
 

@@ -25,6 +25,7 @@ local function configFor(button)
     if button.kind == "utility" then return db.utilityLayout end
     return db[button.kind][button.index]
 end
+local itemsDirty = false
 local defaultBarParents = {}
 local gamepad = false  -- the player is using a gamepad of their own (watchGamepad)
 
@@ -955,6 +956,7 @@ apply = function()
     updateVisibility()
     updateInteractIcon()
     if refreshSettings then refreshSettings() end
+    itemsDirty = true  -- editing or a controller may have changed
     if updatePrompt then updatePrompt() end
 end
 local function control(parent, label, x, y, width, callback)
@@ -1444,6 +1446,116 @@ local function createSettings()
     end
 
 end
+-- A tap on an item in a bag picks it up, and what a right click does (equip, use, open, sell) has no touch of its own
+-- but a two-finger tap nobody would guess. So these say what the item can do. They go by the item on the cursor,
+-- else by the last one touched: a bag that grows to show an item's details (BagPad) moves it out from under the
+-- finger, so the tap picks nothing up. The game reports both, so any bag made of its item buttons works.
+-- Using an item is the game's to allow, so that button is a secure /use of the item's slot. Out of combat only: a
+-- secure button can't be given another item in a fight, where the utility bar has the potions.
+local itemBar, itemUse, itemBack
+local touched  -- the bag button last touched
+local LAST_BAG = 5  -- the backpack, four bags, and the reagent bag; the bank's come after
+-- With one of these open a right click moves the item into it instead, so "Use" would be a lie.
+local function windowTakesItems()
+    for _, name in ipairs({ "BankFrame", "MailFrame", "TradeFrame", "AuctionHouseFrame", "GuildBankFrame", "ItemInteractionFrame" }) do
+        if shown(_G[name]) then return true end
+    end
+    local manager, types = C_PlayerInteractionManager, Enum.PlayerInteractionType
+    if not (manager and types) then return false end
+    for _, name in ipairs({ "Banker", "AccountBanker", "CharacterBanker", "GuildBanker", "MailInfo", "Auctioneer" }) do
+        if types[name] and manager.IsInteractingWithNpcOfType(types[name]) then return true end
+    end
+    return false
+end
+-- What an item in a bag can do: the button's word, then the slot to /use.
+local function bagAction(bag, slot)
+    if not (bag and slot) or bag < 0 or bag > LAST_BAG or windowTakesItems() then return end
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    if not info then return end
+    local use = bag .. " " .. slot
+    if shown(MerchantFrame) then
+        -- Something that can still be refunded asks first in the game's own click, which this would skip.
+        local refund = C_Container.GetContainerItemPurchaseInfo(bag, slot, false)
+        if MerchantFrame.selectedTab == 2 or info.hasNoValue or refund and refund.refundSeconds then return end
+        return "Sell", use
+    end
+    if C_Item.IsEquippableItem(info.hyperlink) then return "Equip", use end
+    if info.hasLoot then return "Open", use end
+    if C_Item.GetItemSpell(info.hyperlink) then return "Use", use end
+end
+local function updateItemBar()
+    if InCombatLockdown() then return end
+    local held, word, use
+    if not editing and not gamepad then
+        held = C_Cursor.GetCursorItem()
+        if held and held:IsEquipmentSlot() then word = "Unequip"
+        elseif held and held:IsBagAndSlot() then word, use = bagAction(held:GetBagAndSlot())
+        elseif touched and not GetCursorInfo() then word, use = bagAction(touched:GetBagID(), touched:GetID()) end
+    end
+    itemUse:SetAttribute("type", use and "macro" or nil)
+    itemUse:SetAttribute("macrotext", use and "/use " .. use or nil)
+    itemUse:SetText(word or "")
+    itemUse:SetShown(word ~= nil)
+    itemBack:SetText(held and "Put Back" or "Close")
+    itemBar:SetShown(held ~= nil or word ~= nil)
+end
+local function unequip()
+    for bag = 0, LAST_BAG - 1 do
+        local free, family = C_Container.GetContainerNumFreeSlots(bag)
+        if free > 0 and (family or 0) == 0 then
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                if not C_Container.GetContainerItemInfo(bag, slot) then
+                    C_Container.PickupContainerItem(bag, slot)
+                    return
+                end
+            end
+        end
+    end
+    say("Your bags are full.")
+end
+local function createItemBar()
+    -- The driver hides the holder in combat, where the addon can't.
+    local holder = CreateFrame("Frame", "SPTouchBarsItemHolder", UIParent, "SecureHandlerStateTemplate")
+    RegisterStateDriver(holder, "visibility", "[combat]hide;show")
+    itemBar = CreateFrame("Frame", "SPTouchBarsItemBar", holder)
+    itemBar:SetFrameStrata("FULLSCREEN_DIALOG")
+    itemBar:SetSize(404, 60)
+    itemBar:SetPoint("CENTER", UIParent, "BOTTOM", 0, 460 * unit())  -- over a bag window, clear of its items
+    local function button(name, x, template)
+        local made = CreateFrame("Button", name, itemBar, template)
+        made:SetSize(196, 60)
+        made:SetPoint("LEFT", itemBar, "LEFT", x, 0)
+        made:RegisterForClicks("LeftButtonUp")
+        return made
+    end
+    itemUse = button("SPTouchBarsItemUse", 0, "UIPanelButtonTemplate, SecureActionButtonTemplate")
+    itemUse:SetAttribute("useOnKeyDown", false)
+    itemUse:SetScript("PreClick", function(self)
+        if InCombatLockdown() then return end
+        -- The game won't use an item while the cursor holds it. This hides the buttons on the next frame, not
+        -- now, so the click still has its macro.
+        touched, itemsDirty = nil, true
+        if self:GetAttribute("type") then ClearCursor() else unequip() end
+    end)
+    itemBack = button("SPTouchBarsItemBack", 208, "UIPanelButtonTemplate")
+    itemBack:SetScript("OnClick", function() touched, itemsDirty = nil, true; ClearCursor() end)
+    if EventRegistry and EventRegistry.RegisterCallback then
+        EventRegistry:RegisterCallback("ContainerFrameItemButton.EnterButton", function(_, button)
+            touched, itemsDirty = button, true
+        end, itemBar)
+    end
+    local watcher = CreateFrame("Frame", "SPTouchBarsItemWatcher")
+    for _, event in ipairs({ "CURSOR_CHANGED", "BAG_UPDATE_DELAYED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "PLAYER_REGEN_ENABLED",
+                             "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" }) do
+        watcher:RegisterEvent(event)
+    end
+    watcher:SetScript("OnEvent", function() itemsDirty = true end)
+    watcher:SetScript("OnUpdate", function()
+        if touched and not touched:IsVisible() then touched, itemsDirty = nil, true end  -- the bag closed
+        if itemsDirty and not InCombatLockdown() then itemsDirty = false; updateItemBar() end
+    end)
+    updateItemBar()
+end
 local function initialize()
     if initialized then return end
     if InCombatLockdown() then pendingInit = true; return end
@@ -1521,6 +1633,7 @@ local function initialize()
     createPanel()
     createSettings()
     createPrompt()
+    createItemBar()
     initialized = true
     RegisterStateDriver(header, "combat", "[combat]1;0")
     RegisterStateDriver(utility, "combat", "[combat]1;0")

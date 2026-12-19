@@ -200,7 +200,7 @@ function CreateFrame(kind, name, parent, template)
     if frame.template:find("SecureActionButtonTemplate") then
         frame.scripts.OnClick = function(self, _, down)
             local actionType = self.attributes["*type1"] or self.attributes.type
-            if down and self.attributes.useOnKeyDown and actionType then
+            if (down or false) == (self.attributes.useOnKeyDown or false) and actionType then
                 casts[#casts + 1] = { kind = actionType, value = self.attributes[actionType] or self.attributes.macrotext }
                 if actionType == "macro" and self.attributes.macrotext then
                     for name, button, edge in self.attributes.macrotext:gmatch("/click (%S+) (%S+) (%S+)") do
@@ -304,6 +304,7 @@ C_GossipInfo = {
 function InCombatLockdown() return combat end
 function GetCursorInfo() if cursor then return unpack(cursor) end end
 function ClearCursor() cursor = nil end
+C_Cursor = { GetCursorItem = function() end }  -- replaced where items are picked up
 function GetCursorPosition() return cx, cy end
 function IsMouseButtonDown() return mouse end
 function PlaceAction() error("private assignments must never write native action slots") end
@@ -346,7 +347,8 @@ local function updateDriver(frame, state, expression)
             or shift and expression:find("[mod:shift]2", 1, true) and "2" or "0"
     else
         value = frame.name == "SPTouchBarsDefaultBars" and (specialUI and "show" or "hide")
-            or expression:find("[combat]show;hide", 1, true) and not combat and "hide" or "show"
+            or expression:find("[combat]show;hide", 1, true) and not combat and "hide"
+            or expression:find("[combat]hide;show", 1, true) and combat and "hide" or "show"
     end
     local before = secure; secure = true
     frame:SetAttribute("state-" .. state, value)
@@ -1210,6 +1212,79 @@ check(SPTouchBarsPrompt.shown, "for that reload only")
 click(SPTouchBarsPromptKeep); fresh(SPTouchBarsDB)
 check(not SPTouchBarsPrompt.shown, "Keep this one is remembered")
 layoutStyle = "0"; fresh(nil)
+
+-- An item picked up by a tap is offered what a right click would do with it.
+local function inBag(bag, slot) return { IsEquipmentSlot = function() return false end, IsBagAndSlot = function() return true end,
+    GetBagAndSlot = function() return bag, slot end } end
+local worn = { IsEquipmentSlot = function() return true end, IsBagAndSlot = function() return false end }
+local held, bagItems, dropped = nil, { ["0 1"] = { hyperlink = "sword" }, ["0 2"] = { hyperlink = "potion" },
+    ["0 3"] = { hyperlink = "cloth" }, ["1 4"] = { hyperlink = "clam", hasLoot = true }, ["6 1"] = { hyperlink = "sword" } }, nil
+local refund
+C_Cursor = { GetCursorItem = function() return held end }
+C_Container = C_Container or {}
+C_Container.GetContainerItemInfo = function(bag, slot) return bagItems[bag .. " " .. slot] end
+C_Container.GetContainerItemPurchaseInfo = function() return refund end
+C_Container.GetContainerNumFreeSlots = function(bag) return bag == 0 and 1 or 0, 0 end
+C_Container.GetContainerNumSlots = function() return 4 end
+C_Container.PickupContainerItem = function(bag, slot) dropped = bag .. " " .. slot; held = nil end
+C_Item.IsEquippableItem = function(link) return link == "sword" end
+C_Item.GetItemSpell = function(link) if link == "potion" then return "Heal", 1 end end
+local plainClear = ClearCursor
+function ClearCursor() plainClear(); if held then held = nil; event("CURSOR_CHANGED") end end
+local function pick(location)
+    held = location; event("CURSOR_CHANGED"); invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+    return SPTouchBarsItemUse:IsShown() and SPTouchBarsItemUse.text or nil
+end
+local function tapItem()
+    local before = #casts
+    invoke(SPTouchBarsItemUse, "PreClick", "LeftButton", false); SPTouchBarsItemUse:Click()
+    return #casts > before and casts[#casts].value or nil
+end
+local enter
+EventRegistry = { RegisterCallback = function(_, name, fn)
+    check(name == "ContainerFrameItemButton.EnterButton", "only the bag's touches are listened to"); enter = fn end }
+local function touch(bag, slot)
+    local button = { seen = true, GetBagID = function() return bag end, GetID = function() return slot end }
+    function button:IsVisible() return self.seen end
+    enter(nil, button); invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+    return SPTouchBarsItemBar:IsShown() and SPTouchBarsItemUse.text or nil, button
+end
+fresh(nil)
+check(not SPTouchBarsItemBar:IsShown(), "nothing held, nothing offered")
+check(touch(0, 1) == "Equip" and SPTouchBarsItemBack.text == "Close", "a touch is enough, picked up or not")
+check(tapItem() == "/use 0 1", "and it equips"); invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+check(not SPTouchBarsItemBar:IsShown(), "once")
+check(touch(0, 3) == nil and touch(0, 4) == nil, "nothing for cloth or an empty slot")
+touch(0, 2); SPTouchBarsItemBack:Click(); invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+check(not SPTouchBarsItemBar:IsShown(), "Close closes")
+local _, bagButton = touch(0, 2); bagButton.seen = false; invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+check(not SPTouchBarsItemBar:IsShown(), "and so does closing the bag")
+check(pick(inBag(0, 1)) == "Equip" and SPTouchBarsItemBar:IsShown(), "gear is offered Equip")
+check(tapItem() == "/use 0 1" and held == nil, "which lets go of it, then uses its slot")
+invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+check(not SPTouchBarsItemBar:IsShown(), "and then the buttons go")
+check(pick(inBag(0, 2)) == "Use" and pick(inBag(1, 4)) == "Open", "a potion Use, a clam Open")
+check(pick(inBag(0, 3)) == nil and SPTouchBarsItemBar:IsShown(), "cloth has no use, but can be put back")
+SPTouchBarsItemBack:Click(); invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+check(held == nil and not SPTouchBarsItemBar:IsShown(), "Put Back does")
+check(pick(inBag(6, 1)) == nil, "the bank's own items aren't equipped from there")
+check(pick(worn) == "Unequip" and tapItem() == nil and dropped == "0 4", "a worn item goes to the first free slot")
+MerchantFrame = CreateFrame("Frame", "MerchantFrame", UIParent); MerchantFrame.selectedTab = 1
+check(pick(inBag(0, 3)) == "Sell" and tapItem() == "/use 0 3", "a merchant is sold to")
+refund = { refundSeconds = 60 }; check(pick(inBag(0, 1)) == nil, "not what can be refunded, which the game asks about")
+refund = nil; bagItems["0 3"].hasNoValue = true; check(pick(inBag(0, 3)) == nil, "nor what has no price")
+MerchantFrame:Hide()
+MailFrame = CreateFrame("Frame", "MailFrame", UIParent)
+check(pick(inBag(0, 1)) == nil, "with the mail open a use would attach it")
+MailFrame:Hide()
+pick(inBag(0, 1)); combat = true; updateDrivers(); event("PLAYER_REGEN_DISABLED")
+check(not SPTouchBarsItemBar:IsShown(), "hidden in a fight")
+pick(inBag(0, 2))
+combat = false; updateDrivers(); event("PLAYER_REGEN_ENABLED"); invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+check(SPTouchBarsItemUse.text == "Use" and SPTouchBarsItemBar:IsShown(), "and right again after it")
+invoke(SPTouchBarsGamepad, "OnGamePadButtonDown", "PAD1"); invoke(SPTouchBarsItemWatcher, "OnUpdate", 0.02)
+check(not SPTouchBarsItemBar:IsShown(), "a controller has its own ways")
+held = nil; fresh(nil)
 
 clearOfTheDuosControls(768)
 clearOfTheDuosControls(1200)
