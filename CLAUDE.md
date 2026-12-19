@@ -97,6 +97,10 @@ the owner asks for it.
   `release/` (`release.sh`, `appcast-merge.sh`, `update-test.sh`, `ipa.sh`).
 - `research/{jittest,loadertest,metaltest,dlopentest}`: the experiments, each with a README; `docs/research.md`.
   `research/guestloadtest/` is a README only: its loader and toy are `apps/client/spguest.*` and `guesttest/`.
+- `.agents/skills/`: step-by-step guides for agents: `testing-on-device` (its `scripts/phone.py` plays touches into a
+  real game on an iPhone or iPad, from a test copy that's never released), `changing-game-addons`,
+  `porting-from-forks`, and `preparing-releases`. Claude Code reads `.claude/skills`, which is gitignored: link it once
+  per checkout with `ln -s ../.agents/skills .claude/skills`.
 - `work/`, `build/`: gitignored output. `work/` holds thinned clients and game data: never commit it.
 
 ## Build and test
