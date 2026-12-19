@@ -84,6 +84,11 @@ static void sp_hover_crop(BOOL crop, CGFloat height) {
     [tx commit];
 }
 
+#if !TARGET_OS_VISION
+static BOOL sp_hover_focus_known;                  // sp_hover_focus_last is the focus last passed on
+static uint8_t sp_hover_focus_last[SPH_POINTER];
+#endif
+
 // Main thread: one presented frame's strip rows, SPH_ROWS x SPH_BLOCKS, bottom row first.
 static void sp_hover_frame(const uint8_t *rows, CGFloat height) {
     uint8_t frame[SPH_FRAME_BYTES];
@@ -97,6 +102,8 @@ static void sp_hover_frame(const uint8_t *rows, CGFloat height) {
             if (!sp_hover_testing) sp_hover_set_rects(NULL, 0);
 #if !TARGET_OS_VISION
             sp_keyboard_focus(NO, CGRectNull);
+            sp_hover_focus_known = NO;
+            sp_under_set(SPH_UNKNOWN, 0, 0);
 #endif
             sp_hover_crop(NO, height);
             sp_stub_log("hover: strip gone");
@@ -110,8 +117,14 @@ static void sp_hover_frame(const uint8_t *rows, CGFloat height) {
     int n;
 #if !TARGET_OS_VISION
     if (kind == 'K') {
-        if (sph_feed(&sp_hover_focus_asm, frame, rects, &n) == SPH_MESSAGE)
-            sp_keyboard_focus(YES, n ? CGRectMake(rects[0].x, rects[0].y, rects[0].w, rects[0].h) : CGRectNull);
+        if (sph_feed(&sp_hover_focus_asm, frame, rects, &n) != SPH_MESSAGE) return;
+        const uint8_t *d = sp_hover_focus_asm.data;
+        sp_under_set(d[SPH_POINTER], d[SPH_POINTER + 1], d[SPH_POINTER + 2]);
+        // The cursor alone moving is no news of the focus, and would bring back a keyboard closed with Done.
+        if (sp_hover_focus_known && !memcmp(d, sp_hover_focus_last, SPH_POINTER)) return;
+        sp_hover_focus_known = YES;
+        memcpy(sp_hover_focus_last, d, SPH_POINTER);
+        sp_keyboard_focus(YES, n ? CGRectMake(rects[0].x, rects[0].y, rects[0].w, rects[0].h) : CGRectNull);
         return;
     }
 #endif

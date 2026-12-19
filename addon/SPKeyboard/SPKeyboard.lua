@@ -8,6 +8,10 @@
 -- UI's SetFocus calls on edit boxes: choosing Say again with chat already open focuses the same box, and
 -- the new count is what tells the shim to bring back a keyboard closed with Done.
 --
+-- It also says what's under the cursor, at a fixed place after that (POINTER): the shim puts the cursor where a
+-- finger lands, and only the game knows whether that's the world, a window, or a list, which is what makes a drag
+-- turn the camera, move something, or scroll (shims/appkit/spevent.m's gestures).
+--
 -- Only in game: addons don't run on the login and character screens, where the edit menu's Keyboard
 -- brings the keyboard up instead (shims/appkit/spkeyboard.m). Nothing about the box's text goes out:
 -- only where the box is, which doesn't change as it's typed in.
@@ -19,7 +23,8 @@ local STRIP_PIXELS = 3
 
 local floor, max, min = math.floor, math.max, math.min
 
-local strip = CreateFrame("Frame", "SPKeyboardStrip", UIParent)
+-- No parent: an addon's dialogue or quest window may hide the whole UI under it, and its text still has to scroll.
+local strip = CreateFrame("Frame", "SPKeyboardStrip")
 strip:SetFrameStrata("TOOLTIP")
 strip:SetFrameLevel(9000)
 strip:EnableMouse(false)
@@ -36,7 +41,7 @@ end
 local laidOutWidth, laidOutHeight
 local function layout()
     local _, physH = GetPhysicalScreenSize()
-    local height = STRIP_PIXELS * 768 / physH / UIParent:GetEffectiveScale()
+    local height = STRIP_PIXELS * 768 / physH / strip:GetEffectiveScale()
     local width = strip:GetWidth()
     if width == laidOutWidth and height == laidOutHeight then return end
     laidOutWidth, laidOutHeight = width, height
@@ -81,6 +86,61 @@ local function scan()
     local qw, qh = quantize((r - l) / sw), quantize((t - b) / sh)
     return string.char(0, 1, floor(x / 16), x % 16 * 16 + floor(y / 256), y % 256,
                        floor(qw / 16), qw % 16 * 16 + floor(qh / 256), qh % 256, focusCalls)
+end
+
+-- ---- what's under the cursor
+
+local POINTER = 16  -- the message's byte the kind is at (from 0), then the cursor's column and row of 64
+local WORLD, WINDOW, LIST, BUTTON, MOVED = 1, 2, 3, 4, 5
+local PRESSED = { action = true, spell = true, item = true, macro = true }
+
+-- What's there decides what a finger may do. A BUTTON is pressed as the finger lands, since it acts then or while
+-- it's held (action buttons, sliders, a scroll bar's thumb, a text box); the rest can wait to see a tap, a drag, or
+-- a hold. A LIST is anything the mouse wheel scrolls, but for the minimap and the world
+-- map, where it zooms and a drag pans.
+local function kindOf(f)
+    if not f or f == WorldFrame or f == UIParent then return WORLD end
+    if f.IsForbidden and f:IsForbidden() then return WINDOW end
+    local name = f.GetName and f:GetName()
+    if type(name) == "string" and name:find("^SPTouchBars") then return BUTTON end
+    local kind = f:GetObjectType()
+    if kind == "Slider" or kind == "EditBox" then return BUTTON end
+    if f.IsProtected and f:IsProtected() and f.GetAttribute then
+        if f.action or PRESSED[f:GetAttribute("type") or ""] then return BUTTON end
+    end
+    local p = f
+    for _ = 1, 12 do
+        if not p or p == UIParent or p == Minimap or p.ZoomIn or (p.IsForbidden and p:IsForbidden()) then break end
+        if p.Track and p.isScrollController then return BUTTON end
+        if p.IsMouseWheelEnabled and p:IsMouseWheelEnabled() then return LIST end
+        p = p:GetParent()
+    end
+    return WINDOW
+end
+
+-- A bag that grows to show the item touched (BagPad) puts another item, or nothing, under a finger that hasn't
+-- moved: a click there would be on the wrong one. It's MOVED for a moment, and the shim then clicks nothing.
+local landed, landedX, landedY, movedAt
+local function pointer()
+    if not GetCursorPosition then return 0, 0, 0 end
+    local f
+    if GetMouseFoci then f = GetMouseFoci()[1] elseif GetMouseFocus then f = GetMouseFocus() end
+    local x, y = GetCursorPosition()
+    local scale = UIParent:GetEffectiveScale()
+    local column = max(0, min(63, floor(x / (UIParent:GetWidth() * scale) * 64)))
+    local row = max(0, min(63, floor(y / (UIParent:GetHeight() * scale) * 64)))
+    local kind = kindOf(f)
+    if x ~= landedX or y ~= landedY then
+        landed, landedX, landedY, movedAt = f, x, y, nil
+    elseif f ~= landed then
+        if landed and landed.GetBagID then
+            movedAt = movedAt or GetTime()
+            if GetTime() - movedAt < 0.8 then kind = MOVED else landed, movedAt = f, nil end
+        else
+            landed = f
+        end
+    end
+    return kind, column, row
 end
 
 -- ---- sending (as SPHover.lua's)
@@ -130,6 +190,11 @@ end
 strip:SetScript("OnUpdate", function()
     layout()
     local ok, msg = pcall(scan)
+    if ok then
+        local known, kind, column, row = pcall(pointer)
+        if not known then kind, column, row = 0, 0, 0 end
+        msg = msg .. string.rep("\0", POINTER - #msg) .. string.char(kind, column, row)
+    end
     if ok and msg ~= message then
         message = msg
         seq = (seq + 1) % 256

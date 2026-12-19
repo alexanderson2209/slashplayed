@@ -45,6 +45,16 @@ private func setChordRightFinger(_ right: Bool) {
     say("touch: click with " + (right ? "right" : "left") + " finger")
 }
 
+// Touch > Gestures' key, read by the AppKit shim (spevent.m's sp_gestures, which has the same literal). On unless
+// it's turned off, so what's saved is off.
+private let gesturesOffKey = "sp_gestures_off"
+
+private func setGestures(_ on: Bool) {
+    if on { UserDefaults.standard.removeObject(forKey: gesturesOffKey) }
+    else { UserDefaults.standard.set(true, forKey: gesturesOffKey) }
+    say("touch: gestures " + (on ? "on" : "off"))
+}
+
 // On-Screen Controls (iPhone and iPad), read by the AppKit shim when a game starts (spcontrols.m, which has
 // the same keys, sizes, and limits): which are on (none, until they're turned on), and their sizes. The shim
 // saves where each was dragged to.
@@ -120,6 +130,7 @@ struct Snapshot {
     var signedUntil: Date?  // when the app stops opening, unless it's renewed (sp_profile_expiry)
     var scale = 0
     var chordRightFinger = false
+    var gestures = true
     var controls: Set<String> = []  // the on-screen controls that are on, by their keys
     var joystickSize = ScreenControls.joystickSize.standard
     var keysSize = ScreenControls.keysSize.standard
@@ -166,6 +177,7 @@ final class Settings: ObservableObject {
         let scale = UserDefaults.standard.integer(forKey: scaleKey)
         s.scale = scale == 1 || scale == 2 ? scale : 0
         s.chordRightFinger = UserDefaults.standard.bool(forKey: chordRightFingerKey)
+        s.gestures = !UserDefaults.standard.bool(forKey: gesturesOffKey)
         s.controls = Set(([ScreenControls.joystick] + ScreenControls.keys.map(\.enabled)).filter(UserDefaults.standard.bool))
         s.joystickSize = ScreenControls.joystickSize.now
         s.keysSize = ScreenControls.keysSize.now
@@ -565,10 +577,12 @@ struct SettingsView: View {
                 .fixedSize()
             }
             .id("touch")
+            Toggle("Gestures", isOn: Binding(get: { settings.now.gestures },
+                                             set: { setGestures($0); settings.reload() }))
         } header: {
             Text("Touch")
         } footer: {
-            Text("Press with two fingers together to right-click, or three to middle-click. The click is where the left or right finger is. Hold two fingers still for a moment, then lift them, for Copy, Paste, and Keyboard. With Accessibility Zoom on, three-finger presses lag.")
+            Text("With Gestures on, hold a finger still to right-click, drag up or down on a list to scroll it, and pinch to zoom. Press with two fingers together to right-click, or three to middle-click. The click is where the left or right finger is. Hold two fingers still for a moment, then lift them, for Copy, Paste, and Keyboard. With Accessibility Zoom on, three-finger presses lag.")
         }
     }
 

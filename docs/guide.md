@@ -37,6 +37,20 @@ The first start of each game takes a few minutes while it fetches its data from 
 minutes to character select for Classic Era on an iPhone over Wi-Fi). After that, it fetches what
 each zone needs while the game is on screen.
 
+## Touch gestures
+
+On an iPad or iPhone, once you're in the game:
+
+- **Tap** to click, and **drag** to turn the camera, or to move a window or an item.
+- **Hold a finger still** to right-click: talk to someone, equip an item, or open a portrait's menu.
+- **Drag up or down on a list** to scroll it.
+- **Pinch** to zoom the camera, or the map when it's open.
+- **Drag two fingers together** to look around with the right mouse button.
+
+If a bag moves as you touch an item, that touch does nothing: hold the item again where it is now. The
+gestures don't work on the login and character screens. To turn them off, use **Settings > Touch >
+Gestures** on the start screen.
+
 ## On-screen controls
 
 On an iPad or iPhone, the start screen's **Settings > On-Screen Controls** adds a joystick and **Ctrl**,
@@ -72,8 +86,8 @@ offers the controller's again when you use one. Either way the screen reloads. T
 - **Interact** talks, loots, or attacks, **Target** picks the next enemy, and **Jump** jumps.
 - To equip, use, open, or sell something in your bags, tap it, then tap the big button that appears.
   **Put Back** returns an item you picked up to its slot. Tap an item you're wearing, then **Unequip**, to take it off. Outside
-  combat only: in a fight, use items from the utility bar. A two-finger tap on an item is a right click, which
-  does the same at once.
+  combat only: in a fight, use items from the utility bar. Holding your finger on an item is a right click,
+  which does the same at once.
 - After you put new spells on your action bars, **More... > Fill empty buttons from my bars** adds them.
 - Your normal action bars hide once there's something on a button, and keep what's on them. To show
   them too, use **More... > Default bars** in the panel.

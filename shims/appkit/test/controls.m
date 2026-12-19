@@ -266,12 +266,7 @@ static void test_keys(void) {
     check(!controls.hidden, @"they're back once it's down");
 }
 
-// ---- the joystick, through a real virtual controller
-
-static CGPoint axes(void) {
-    GCControllerDirectionPad *s = controls.joystick.controller.extendedGamepad.leftThumbstick;
-    return CGPointMake(s.xAxis.value, s.yAxis.value);
-}
+// ---- waiting
 
 static void fail_or(void (^done)(NSString *), dispatch_block_t body) {
     @try { body(); } @catch (NSException *e) { done(e.reason); }
@@ -286,8 +281,147 @@ static void wait_for(BOOL (^state)(void), NSString *what, int tries, void (^done
     });
 }
 
+static void test_joystick(void (^done)(NSString *));
 static void after(double s, void (^done)(NSString *), dispatch_block_t then) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(s * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ fail_or(done, then); });
+}
+
+// ---- gestures, with the addon's answer made up
+
+static SPTestTouch *gt, *gu;  // the fingers down
+
+static void under(int kind, CGPoint at) {
+    CGSize s = sp_game_rect().size;
+    CGPoint p = sp_from_uikit(at);
+    sp_under_set(kind, p.x / s.width * 64, p.y / s.height * 64);
+}
+
+static int count_of(NSUInteger type) {
+    int n = 0;
+    for (SPEvent *e in sp_events) n += e->type == type;
+    return n;
+}
+
+static CGFloat wheel(void) {
+    CGFloat y = 0;
+    for (SPEvent *e in sp_events) if (e->type == SPScrollWheel) y += e->scrollingDeltaY;
+    return y;
+}
+
+static void land(int kind, CGPoint at) {
+    [sp_events removeAllObjects];
+    under(kind, at);
+    gt = touch_at(view, at);
+    send(gt, UITouchPhaseBegan);
+}
+
+static void drag(SPTestTouch *t, CGFloat dx, CGFloat dy) {
+    for (int i = 0; i < 5; i++) {
+        t.at = CGPointMake(t.at.x + dx / 5, t.at.y + dy / 5);
+        send(t, UITouchPhaseMoved);
+    }
+}
+
+static void test_gestures(void (^done)(NSString *)) {
+    CGPoint at = CGPointMake(CGRectGetMidX(view.bounds), CGRectGetMidY(view.bounds) - 60);
+    int downs = SPLeftMouseDown, rights = SPRightMouseDown;
+    land(SPH_WINDOW, at);
+    check(!count_of(downs) && count_of(SPMouseMoved), @"a finger only moves the cursor there at first");
+    send(gt, UITouchPhaseEnded);
+    check(count_of(downs) == 1 && count_of(SPLeftMouseUp) == 1, @"a tap is a click");
+    land(SPH_WORLD, at);
+    after(0.2, done, ^{
+        check(!count_of(downs), @"no press while it's undecided");
+        drag(gt, 5, 60);
+        check(count_of(downs) == 1 && count_of(SPLeftMouseDragged) && !count_of(SPScrollWheel), @"a drag on the world is the left button's");
+        send(gt, UITouchPhaseEnded);
+        check(count_of(SPLeftMouseUp) == 1 && !sp_mouse_buttons, @"until it lifts");
+        land(SPH_LIST, at);
+        after(0.1, done, ^{
+            drag(gt, 5, -60);
+            send(gt, UITouchPhaseEnded);
+            check(!count_of(downs) && fabs(wheel() + 60 * SP_LIST_SPEED) < 1, @"a drag up a list is the wheel, all of it, and no press");
+            land(SPH_LIST, at);
+            after(0.1, done, ^{
+                drag(gt, 60, 5);
+                send(gt, UITouchPhaseEnded);
+                check(count_of(downs) == 1 && !count_of(SPScrollWheel), @"sideways it drags");
+                land(SPH_BUTTON, at);
+                after(0.1, done, ^{
+                    check(count_of(downs) == 1 && !count_of(SPLeftMouseUp), @"a button is pressed while the finger's down");
+                    after(0.5, done, ^{
+                        check(!count_of(rights), @"and held, it stays the left one");
+                        send(gt, UITouchPhaseEnded);
+                        land(SPH_WINDOW, at);
+                        after(0.6, done, ^{
+                            check(count_of(rights) == 1 && count_of(SPRightMouseUp) == 1 && !count_of(downs), @"a hold is one right click");
+                            drag(gt, 40, 40);
+                            send(gt, UITouchPhaseEnded);
+                            check(!count_of(downs) && !sp_mouse_buttons, @"and then nothing more");
+                            land(SPH_WINDOW, at);
+                            under(SPH_MOVED, at);
+                            send(gt, UITouchPhaseEnded);
+                            check(!count_of(downs), @"a tap on an item that moved away clicks nothing");
+                            land(SPH_WINDOW, at);
+                            under(SPH_MOVED, at);
+                            after(0.6, done, ^{
+                                send(gt, UITouchPhaseEnded);
+                                check(!count_of(rights) && !count_of(downs), @"nor does a hold");
+                                land(SPH_WORLD, at);
+                                under(SPH_WORLD, CGPointMake(at.x / 4, at.y));
+                                after(0.25, done, ^{
+                                    check(count_of(downs) == 1, @"with no answer for the spot, the left button as before");
+                                    send(gt, UITouchPhaseEnded);
+                                    land(SPH_WORLD, at);
+                                    after(0.1, done, ^{
+                                        gu = touch_at(view, CGPointMake(at.x + 100, at.y));
+                                        send(gu, UITouchPhaseBegan);
+                                        drag(gu, 80, 0);
+                                        check(!count_of(rights) && !count_of(downs) && fabs(wheel() - 80 * SP_ZOOM_SPEED) < 1, @"two fingers spreading zoom in");
+                                        drag(gt, 100, 0);
+                                        check(fabs(wheel() + 20 * SP_ZOOM_SPEED) < 1, @"and closing, out");
+                                        send(gu, UITouchPhaseEnded);
+                                        drag(gt, 0, 50);
+                                        send(gt, UITouchPhaseEnded);
+                                        check(!count_of(downs) && !sp_mouse_buttons, @"the finger left does nothing");
+                                        land(SPH_WORLD, at);
+                                        gu = touch_at(view, CGPointMake(at.x + 100, at.y));
+                                        send(gu, UITouchPhaseBegan);
+                                        for (int i = 0; i < 6; i++) { drag(gt, 2, 5); drag(gu, 2, 5); }
+                                        check(count_of(rights) == 1 && !count_of(SPScrollWheel), @"two fingers moving together are the right button");
+                                        send(gt, UITouchPhaseEnded);
+                                        send(gu, UITouchPhaseEnded);
+                                        check(!sp_mouse_buttons, @"until they lift");
+                                        set(@"sp_gestures_off", @YES);
+                                        land(SPH_LIST, at);
+                                        after(0.1, done, ^{
+                                            check(count_of(downs) == 1, @"turned off, a finger is the left button");
+                                            send(gt, UITouchPhaseEnded);
+                                            set(@"sp_gestures_off", nil);
+                                            sp_under_set(SPH_UNKNOWN, 0, 0);
+                                            land(SPH_UNKNOWN, at);
+                                            after(0.1, done, ^{
+                                                check(count_of(downs) == 1, @"and with no addon");
+                                                send(gt, UITouchPhaseEnded);
+                                                test_joystick(done);
+                                            });
+                                        });
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+// ---- the joystick, through a real virtual controller
+
+static CGPoint axes(void) {
+    GCControllerDirectionPad *s = controls.joystick.controller.extendedGamepad.leftThumbstick;
+    return CGPointMake(s.xAxis.value, s.yAxis.value);
 }
 
 static void test_hold(void (^done)(NSString *)) {
@@ -435,7 +569,7 @@ static void test_joystick(void (^done)(NSString *)) {
         clear_settings();
         sp_events = [NSMutableArray array];
         test_keys();
-        test_joystick(done);
+        test_gestures(done);
     });
 }
 @end

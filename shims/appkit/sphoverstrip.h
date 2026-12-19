@@ -1,6 +1,9 @@
 // Decoder for the SPHover and SPKeyboard addons' pixel strip (addon/SPHover/SPHover.lua has the format;
-// SPKeyboard's frames are 'V' 'K', and its message holds at most one rect, then a byte the decoder skips).
+// SPKeyboard's frames are 'V' 'K', and its message holds at most one rect, a byte the decoder skips, and
+// from SPH_POINTER what's under the cursor: a kind, and the cursor's column and row of 64, from the bottom left).
 // Plain C, so addon/test can run it on the Mac against the addon's own output.
+
+#pragma once
 
 #include <stdint.h>
 #include <string.h>
@@ -9,6 +12,7 @@
 #define SPH_FRAME_BYTES 120  // SPH_BLOCKS * 3 / 8
 #define SPH_PAYLOAD_BYTES (SPH_FRAME_BYTES - 7)
 #define SPH_MAX_RECTS 400
+#define SPH_POINTER 16
 #define SPH_MAX_MESSAGE (2 + SPH_MAX_RECTS * 6)
 #define SPH_MAX_CHUNKS ((SPH_MAX_MESSAGE + SPH_PAYLOAD_BYTES - 1) / SPH_PAYLOAD_BYTES)
 
@@ -21,6 +25,9 @@ typedef struct {
 } sph_assembler;
 
 enum { SPH_NONE, SPH_CHUNK, SPH_MESSAGE };
+
+// What the SPKeyboard addon says is under the cursor. Unknown is an older addon's, or a game it can't ask.
+enum { SPH_UNKNOWN, SPH_WORLD, SPH_WINDOW, SPH_LIST, SPH_BUTTON, SPH_MOVED };
 
 static void sph_reset(sph_assembler *a) {
     a->seq = -1;

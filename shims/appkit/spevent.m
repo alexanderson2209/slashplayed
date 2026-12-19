@@ -541,6 +541,19 @@ static void sp_mouse_button(NSInteger button, BOOL down, CGPoint p) {
     sp_post(e);
 }
 
+// Content follows the fingers, as with natural scrolling on a Mac: AppKit's deltas then have the finger's
+// sign, with y up. phase: NSEventPhase, 1 as it begins, 4 as it changes, 8 as it ends.
+static void sp_scroll(CGFloat dx, CGFloat dy, NSUInteger phase) {
+    SPEvent *e = sp_event(SPScrollWheel);
+    e->scrollingDeltaX = dx;
+    e->scrollingDeltaY = dy;
+    e->deltaX = dx / 10;
+    e->deltaY = dy / 10;
+    e->precise = YES;
+    e->phase = phase;
+    if (dx || dy || phase != 4) sp_post(e);
+}
+
 // ---- look highlights
 //
 // visionOS never tells an app where the user looks, so the client gets no mouseMoved from gaze and
@@ -833,6 +846,55 @@ static double sp_chord_window(void) {
     return w;
 }
 
+// ---- gestures (iPhone and iPad)
+//
+// A finger's press waits until it's clear what the finger is doing, and what that means depends on what's under
+// it, which the SPKeyboard addon says (sphoverstrip.h's kinds): the cursor goes to the finger as it lands, and
+// the answer comes back in the next frames.
+//
+//   lifts                    a click
+//   moves                    a left drag: the camera on the world, and a window or an item on one
+//   moves up or down a list  the mouse wheel, the list following the finger
+//   stays                    a right click, after SP_HOLD
+//   lands on a button        pressed at once, since buttons act then, or for as long as they're held
+//
+// Two fingers that spread or close are the wheel too, which zooms; moving together, they're the right button, as a
+// chord always was. Without the addon (the login and character screens), or with no answer for this spot in
+// SP_ASK (the client warps the cursor away while the on-screen joystick is held), one finger is the left button once the
+// chord's window closes, as before. Off altogether with the start screen's Settings > Touch > Gestures
+// (NSUserDefaults "sp_gestures_off").
+
+#include "sphoverstrip.h"
+
+#define SP_HOLD 0.4        // seconds
+#define SP_ASK 0.15
+#define SP_PAIR_HOLD 0.3   // two fingers still this long are the right button held
+#define SP_SLOP 10.0       // points
+#define SP_LIST_SPEED 1.0  // the wheel's points for one of a finger's
+#define SP_ZOOM_SPEED 1.0
+
+enum { SP_GESTURE_NONE, SP_GESTURE_SCROLL, SP_GESTURE_PINCH, SP_GESTURE_SPENT };
+
+static int sp_under_kind, sp_under_column, sp_under_row;
+
+static void sp_under_set(int kind, int column, int row) {
+    sp_under_kind = kind;
+    sp_under_column = column;
+    sp_under_row = row;
+}
+
+// What's at p (AppKit, in the client's window), if that's where the addon last saw the cursor.
+static int sp_under(CGPoint p) {
+    CGSize s = sp_game_rect().size;
+    if (s.width <= 0 || s.height <= 0) return SPH_UNKNOWN;
+    int column = p.x / s.width * 64, row = p.y / s.height * 64;
+    return abs(column - sp_under_column) <= 1 && abs(row - sp_under_row) <= 1 ? sp_under_kind : SPH_UNKNOWN;
+}
+
+static BOOL sp_gestures(void) {
+    return ![NSUserDefaults.standardUserDefaults boolForKey:@"sp_gestures_off"];
+}
+
 // ---- the on-screen controls (iPhone and iPad)
 
 static void sp_touch_key(unsigned usage, BOOL down) {
@@ -869,6 +931,9 @@ static void sp_touch_key(unsigned usage, BOOL down) {
     NSMapTable<UITouch *, NSValue *> *_chord_at;      // where each of them landed
     NSMapTable<UITouch *, NSNumber *> *_finger_button;  // the button (UIKit's bit) a resolved chord's finger holds
     NSUInteger _chord_gen;                // bumped on resolve, so a stale window timer does nothing
+    NSTimeInterval _chord_time;           // when its last finger landed
+    int _gesture;                         // SP_GESTURE_*: what the fingers down are doing in place of a button
+    CGFloat _gesture_last;                // the scroll's y, or the pinch's spread, last sent
     UIEventButtonMask _pointer_mask;      // the buttons the pointer touch last reported
     UIEventButtonMask _mask;              // the buttons reported down
     CGPoint _scroll_last;
@@ -1164,17 +1229,9 @@ static void sp_touch_key(unsigned usage, BOOL down) {
 - (void)scroll:(UIPanGestureRecognizer *)g {
     CGPoint t = [g translationInView:self];
     if (g.state == UIGestureRecognizerStateBegan) _scroll_last = CGPointMake(0, 0);
-    SPEvent *e = sp_event(SPScrollWheel);
-    // Content follows the fingers, as with natural scrolling on a Mac: AppKit's deltas then have the
-    // finger's sign, with y up.
-    e->scrollingDeltaX = t.x - _scroll_last.x;
-    e->scrollingDeltaY = t.y - _scroll_last.y;
-    e->deltaX = e->scrollingDeltaX / 10;
-    e->deltaY = e->scrollingDeltaY / 10;
-    e->precise = YES;
-    e->phase = g.state == UIGestureRecognizerStateBegan ? 1 : g.state == UIGestureRecognizerStateChanged ? 4 : 8;
+    sp_scroll(t.x - _scroll_last.x, t.y - _scroll_last.y,
+              g.state == UIGestureRecognizerStateBegan ? 1 : g.state == UIGestureRecognizerStateChanged ? 4 : 8);
     _scroll_last = t;
-    if (e->scrollingDeltaX || e->scrollingDeltaY || e->phase != 4) sp_post(e);
 }
 
 // A pointer is one touch for as long as any button is down; its event's button mask says which.
@@ -1238,15 +1295,20 @@ static void sp_touch_key(unsigned usage, BOOL down) {
         if (sp_finger(t) && (_chord.count || _touches.count == 1)) {
             [_chord addObject:t];
             [_chord_at setObject:[NSValue valueWithCGPoint:[t locationInView:self]] forKey:t];
+            _chord_time = NSProcessInfo.processInfo.systemUptime;
+            // There with no button down, so the game can say what's under it.
+            if (_chord.count == 1 && sp_gestures() && sp_under_kind) sp_cursor_to_finger([self sp_location:t]);
             if (_chord.count == 1) {
                 NSUInteger gen = _chord_gen;
                 __weak SPInputView *weak = self;
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(sp_chord_window() * NSEC_PER_SEC)),
                                dispatch_get_main_queue(), ^{
                     SPInputView *me = weak;
-                    if (me && me->_chord_gen == gen) [me sp_chord_resolve];
+                    [me sp_chord_wait:gen];
                 });
             }
+        } else if (_gesture) {
+            [_finger_button setObject:@0 forKey:t];
         }
 #endif
     }
@@ -1257,6 +1319,129 @@ static void sp_touch_key(unsigned usage, BOOL down) {
 }
 
 #if !TARGET_OS_VISION
+// Where the chord's first finger landed, AppKit.
+- (CGPoint)sp_chord_start {
+    return sp_from_uikit([_chord_at objectForKey:_chord.firstObject].CGPointValue);
+}
+
+// From the chord's window closing until it's decided, every 16 ms: what time alone decides. Movement is
+// sp_chord_moved's, but one that came before the game's answer is looked at again here.
+- (void)sp_chord_wait:(NSUInteger)gen {
+    if (_chord_gen != gen || !_chord.count) return;
+    NSTimeInterval age = NSProcessInfo.processInfo.systemUptime - _chord_time;
+    if (!sp_gestures() || (_chord.count == 1 && !sp_under_kind)) {
+        [self sp_chord_resolve];
+        return;
+    }
+    if (_chord.count == 1) {
+        CGPoint start = [self sp_chord_start];
+        int kind = sp_under(start);
+        if (kind == SPH_BUTTON || (!kind && age >= SP_ASK)) {
+            [self sp_chord_resolve];
+            return;
+        }
+        [self sp_chord_moved];
+        if (!_chord.count) return;
+        if (kind && age >= SP_HOLD) {
+            [self sp_chord_held:kind];
+            return;
+        }
+        if (!kind) sp_cursor_to_finger(start);  // the client may have moved it since
+    } else if (age >= SP_PAIR_HOLD) {
+        [self sp_chord_resolve];
+        return;
+    }
+    __weak SPInputView *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 16 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [weak sp_chord_wait:gen]; });
+}
+
+// How far apart the chord's two fingers are now, or were when they landed.
+- (CGFloat)sp_spread:(BOOL)landed {
+    UITouch *a = _touches[0], *b = _touches[1];
+    CGPoint p = landed ? [_chord_at objectForKey:a].CGPointValue : [a locationInView:self];
+    CGPoint q = landed ? [_chord_at objectForKey:b].CGPointValue : [b locationInView:self];
+    return hypot(p.x - q.x, p.y - q.y);
+}
+
+// The waiting fingers moved, or may have: a drag, a scroll, a pinch, or not enough to tell.
+- (void)sp_chord_moved {
+    if (!sp_gestures()) return;
+    CGFloat dx = 0, dy = 0;
+    for (UITouch *t in _chord) {
+        CGPoint p = [t locationInView:self], from = [_chord_at objectForKey:t].CGPointValue;
+        dx += (p.x - from.x) / _chord.count;
+        dy += (p.y - from.y) / _chord.count;
+    }
+    CGFloat moved = hypot(dx, dy);
+    if (_chord.count == 2) {
+        CGFloat spread = fabs([self sp_spread:NO] - [self sp_spread:YES]);
+        if (spread > SP_SLOP && spread > moved) {
+            _gesture_last = [self sp_spread:YES];
+            [self sp_chord_becomes:SP_GESTURE_PINCH];
+            _press = nil;  // not the edit menu's
+        } else if (moved > SP_SLOP) {
+            [self sp_chord_resolve];
+        }
+        return;
+    }
+    // Not in the chord's window, when a second finger may still be coming.
+    if (moved <= SP_SLOP || NSProcessInfo.processInfo.systemUptime - _chord_time < sp_chord_window()) return;
+    int kind = sp_under([self sp_chord_start]);
+    if (kind == SPH_LIST && fabs(dy) > fabs(dx)) {
+        _gesture_last = [_chord_at objectForKey:_chord.firstObject].CGPointValue.y;
+        [self sp_chord_becomes:SP_GESTURE_SCROLL];
+    } else if (kind) {
+        [self sp_chord_resolve];
+    }
+}
+
+// The fingers down press nothing from here on: they're the gesture's until they've all lifted.
+- (void)sp_chord_becomes:(int)gesture {
+    static int logged;
+    if (logged++ < 20)
+        sp_stub_log(gesture == SP_GESTURE_SCROLL ? "input: gesture: scroll" : gesture == SP_GESTURE_PINCH ? "input: gesture: pinch"
+                                                                                                        : "input: gesture: hold");
+    _chord_gen++;
+    _gesture = gesture;
+    for (UITouch *t in _chord) [_finger_button setObject:@0 forKey:t];
+    [_chord removeAllObjects];
+    [_chord_at removeAllObjects];
+}
+
+// A finger that stayed: a right click, at once rather than at the lift, so the tap felt is the click.
+- (void)sp_chord_held:(int)kind {
+    UITouch *t = _chord.firstObject;
+    CGPoint at = [self sp_chord_start];
+    [self sp_chord_becomes:SP_GESTURE_SPENT];
+    if (kind == SPH_MOVED) return;  // something else is there now
+    static UIImpactFeedbackGenerator *haptic;
+    if (!haptic) haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [haptic impactOccurred];
+    sp_cursor_to_finger(at);
+    [_finger_button setObject:@(UIEventButtonMaskSecondary) forKey:t];
+    [self sp_buttons:[self sp_mask:nil touches:nil] at:at];
+    // Long enough for a frame to see it. A finger that lifts first takes the button up itself.
+    __weak SPInputView *weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        SPInputView *me = weak;
+        if (!me || ![me->_touches containsObject:t]) return;
+        [me->_finger_button setObject:@0 forKey:t];
+        [me sp_buttons:[me sp_mask:nil touches:nil] at:sp_pointer];
+    });
+}
+
+- (void)sp_gesture_moved {
+    if (_gesture == SP_GESTURE_SCROLL) {
+        CGFloat y = [_touches.firstObject locationInView:self].y;
+        sp_scroll(0, (y - _gesture_last) * SP_LIST_SPEED, 4);
+        _gesture_last = y;
+    } else if (_gesture == SP_GESTURE_PINCH && _touches.count >= 2) {
+        CGFloat spread = [self sp_spread:NO];
+        sp_scroll(0, (spread - _gesture_last) * SP_ZOOM_SPEED, 4);
+        _gesture_last = spread;
+    }
+}
+
 // The chord's fingers press their button: down where the lead landed, then a drag to where it is now, so
 // a press that moved in the window still starts where it began.
 - (void)sp_chord_resolve {
@@ -1334,6 +1519,13 @@ static void sp_touch_key(unsigned usage, BOOL down) {
 #if !TARGET_OS_VISION
     [self sp_press_moved:touches];
 #endif
+#if !TARGET_OS_VISION
+    if (_chord.count) [self sp_chord_moved];
+    if (_gesture) {
+        [self sp_gesture_moved];
+        return;
+    }
+#endif
     if (_chord.count) return;  // the press, and the moves after it, wait for the chord (sp_chord_resolve)
     UITouch *mover = [self sp_mover:touches];
     CGPoint p = [touches containsObject:mover] ? [self sp_location:mover] : sp_pointer;
@@ -1344,7 +1536,19 @@ static void sp_touch_key(unsigned usage, BOOL down) {
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
 #if !TARGET_OS_VISION
     // A finger lifting in the window resolves the chord first, so a quick tap is a click.
-    if ([touches intersectsSet:[NSSet setWithArray:_chord]]) [self sp_chord_resolve];
+    if ([touches intersectsSet:[NSSet setWithArray:_chord]]) {
+        if (_chord.count == 1 && sp_gestures() && sp_under([self sp_chord_start]) == SPH_MOVED)
+            [self sp_chord_becomes:SP_GESTURE_SPENT];  // something else is there now
+        else
+            [self sp_chord_resolve];
+    }
+    if (_gesture) {
+        [self sp_remove:touches];
+        [self sp_buttons:[self sp_mask:event touches:touches] at:sp_pointer];
+        _gesture = _touches.count ? SP_GESTURE_SPENT : SP_GESTURE_NONE;
+        [self sp_press_ended:touches];
+        return;
+    }
 #endif
     UITouch *mover = [self sp_mover:touches];
     CGPoint p = _touches.count > touches.count ? sp_pointer : [self sp_location:mover];
@@ -1365,6 +1569,7 @@ static void sp_touch_key(unsigned usage, BOOL down) {
     [self sp_remove:touches];
 #if !TARGET_OS_VISION
     _press = nil;
+    if (_gesture) _gesture = _touches.count ? SP_GESTURE_SPENT : SP_GESTURE_NONE;
 #endif
     if (_touches.count) {
         [self sp_buttons:[self sp_mask:event touches:touches] at:sp_pointer];

@@ -22,6 +22,10 @@ All notable changes to Slashplayed are documented here. The format is based on
   thumb, a bar for potions, food, and macros, and buttons to interact, jump, and pick a target. Turn it on in
   AddOns on the character screen. It starts with what's on your action bars; type `/sptouch` in the game to
   change and arrange it. Tap an item in your bags, and it shows a button to equip, use, open, or sell it.
+- On an iPad or iPhone, the game takes touch gestures: hold a finger still to right-click (talk to someone,
+  equip an item, or open a portrait's menu), drag up or down on a list to scroll it, and pinch to zoom the
+  camera or the map. They work once you're in the game, and you can turn them off with Gestures in
+  Slashplayed's Settings, under Touch.
 
 ### Changed
 

@@ -191,6 +191,20 @@ and scroll events and `NSTextInputClient`), with no event taps. `spevent.m`:
   mouselook. No button goes down until the window closes (a press can't be taken back), so a left click
   waits out the window. The press is at the leftmost finger, or the rightmost with Settings > Touch.
   With Accessibility Zoom on, iOS holds three-finger touches about half a second before the app gets them.
+- **Gestures (iPhone and iPad).** In game, a finger's left press waits until it's clear what the finger is
+  doing: lifted, it's a click; moved, a left drag, or on a list the mouse wheel (precise scroll events, one
+  point for one of the finger's); held still for 0.4 s, one right click. Two fingers whose spread changes
+  more than their middle moves are the wheel too (zoom); otherwise they're the chord's right button. Which of
+  these applies depends on what's under the finger, and only the game knows that, so the cursor goes there
+  as the finger lands, and the `SPKeyboard` addon reports the kind of frame under it (the world, a window, a
+  list, or a button) with the cursor's place in 64ths of the screen, at a fixed byte of its message
+  (`SPH_POINTER`). The place says whether the answer is for this touch. Buttons that act on the press or
+  while held (action buttons, sliders, scroll bars, text boxes) are pressed as soon as the answer comes. A bag
+  item that moves out from under a still finger is reported too, and then a tap or hold does nothing. With no
+  strip (the login and character screens) or no matching answer in 0.15 s, a finger is the left button, as
+  before. `sp_gestures_off` (Settings > Touch > Gestures) turns all of it off. The strip has no parent frame,
+  so it stays when an addon hides the UI behind its own quest window. `shims/appkit/test/test.sh` and
+  `addon/test/spkeyboard.lua` test the two sides.
 - **Touch edit menu (iPhone and iPad).** Two fingers held still for half a second open iOS's edit menu
   (`UIEditMenuInteraction`) as they lift, with Copy, Paste, and Keyboard; the chord's right press is
   unchanged. Copy presses Cmd+C. Paste is the system's own, so it reads the clipboard with no "Allow
