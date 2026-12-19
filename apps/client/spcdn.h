@@ -190,10 +190,11 @@ NSString *sp_flavor_info(NSString *product);
 // them; apps/client/build.sh and the companion's ClientAssembly put them there) into a game's folder
 // (`game`: Documents/_<flavor>_), at Interface/AddOns/<name>/, as the companion used to copy them: SPMovie
 // on every device, SPHover with `hover` (the headset: the iPad and iPhone have a real pointer), and
-// SPKeyboard without it (the iPad and iPhone: the focused text box, for the on-screen keyboard). Each file is
-// written when the game's copy is missing or its bytes differ, and left alone otherwise. Each TOC lists every
-// flavor's Interface number, so one copy suits each game. A line for the log; NO when one couldn't be
+// SPKeyboard without it (the iPad and iPhone: the focused text box, for the on-screen keyboard), and there, for
+// `flavor` forever, SPTouchBars with its artwork (.tga), off until the player turns it on in the game. Each file
+// is written when the game's copy is missing or its bytes differ, and left alone otherwise. Each TOC lists every
+// flavor's Interface number, so one copy suits each game; SPTouchBars', Forever's only. A line for the log; NO when one couldn't be
 // read or written (*line says which).
-BOOL sp_addons_place(NSString *addons, NSString *game, BOOL hover, NSString *_Nullable *_Nonnull line);
+BOOL sp_addons_place(NSString *addons, NSString *game, NSString *flavor, BOOL hover, NSString *_Nullable *_Nonnull line);
 
 NS_ASSUME_NONNULL_END

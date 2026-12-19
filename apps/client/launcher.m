@@ -281,6 +281,20 @@ static void skip_intro(NSString *flavor) {
     else if (agent) say(@"skip intro: Config.wtf already has the intro and narrator settings");
 }
 
+#if !TARGET_OS_VISION
+// The on-screen joystick (the shim's spcontrols.m) is a gamepad to the game, which ignores every gamepad until
+// GamePadEnable is on. Only when the file doesn't have it: someone who turned it off in the game keeps that.
+static void joystick_gamepad(NSString *flavor) {
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"sp_joystick_enabled"]) {
+        say(@"joystick: off");
+        return;
+    }
+    NSArray<NSString *> *added = config_seed(flavor, @[@[@"GamePadEnable", @"1"]]);
+    say(!added ? @"joystick: on, but couldn't write Config.wtf" : added.count ? @"joystick: on, set GamePadEnable in Config.wtf"
+                                                                            : @"joystick: on, Config.wtf has GamePadEnable");
+}
+#endif
+
 // The game folder's .flavor.info, which names its product (sp_flavor_info), as Battle.net and the companion
 // write it, every start before the client loads. Classic Era, TBC Anniversary, and MoP Classic are one client
 // (as are Retail and Forever), and it reads the file to know which game it is: without it, it read another
@@ -737,6 +751,12 @@ int main(int argc, char **argv) {
     // waiting. Safe before SP_SYSTEM_FLAVOR: only the client's own calls read it.
     void (^ui)(double) = sp_launch_uikit();
     if (ui) pump = ui;
+    // Which on-screen controls are on until someone chooses (the shim's spcontrols.m), before Settings shows them.
+    NSString *shim = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/libspAppKit.dylib"];
+    void *loaded = dlopen(shim.fileSystemRepresentation, RTLD_NOW);
+    void (*controls)(void) = loaded ? (void (*)(void))dlsym(loaded, "sp_controls_defaults") : NULL;
+    if (controls) controls();
+    else say(@"on-screen controls: no defaults in the AppKit shim");
 #endif
     // The private hooks spguest needs (sp_guest_hooks_problem) before anything below can download a game for a
     // load that would fail anyway: a new OS that took one away says so now.
@@ -789,13 +809,16 @@ int main(int argc, char **argv) {
     game_region(flavor, choice);
     default_render_scale(flavor);
     skip_intro(flavor);
+#if !TARGET_OS_VISION
+    joystick_gamepad(flavor);
+#endif
     flavor_info(flavor);
     // The addons the app carries, into the game's folder before the client loads (sp_addons_place): SPMovie
-    // everywhere, SPHover on the headset, SPKeyboard on the iPad and iPhone. The device's own copy, so a game it installed has them too.
+    // everywhere, SPHover on the headset, SPKeyboard on the iPad and iPhone, and SPTouchBars there for Forever. The device's own copy, so a game it installed has them too.
     NSString *addons = nil;
     sp_addons_place([dir stringByAppendingPathComponent:@"addons"],
                     [NSHomeDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"Documents/_%@_", flavor]],
-                    TARGET_OS_VISION, &addons);
+                    flavor, TARGET_OS_VISION, &addons);
     say(addons);
     launch_arguments(flavor, &argc, &argv);
     // Whether a newer build is out than the client's (sppatch.m), and Update if the person wants it, which puts

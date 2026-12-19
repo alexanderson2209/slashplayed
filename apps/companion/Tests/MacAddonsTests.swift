@@ -41,7 +41,7 @@ final class MacAddonsTests: XCTestCase {
     }
 
     func testCopiesWhatChangedAndLeavesTheRest() throws {
-        for name in ["Pawn", "Scrap", "Questie", "SPMovie"] {
+        for name in ["Pawn", "Scrap", "Questie", "SPMovie", "SPTouchBars"] {
             try put("\(name)/\(name).toc")
             try put("\(name)/main.lua")
         }
@@ -65,14 +65,14 @@ final class MacAddonsTests: XCTestCase {
 
     /// Only a folder this Mac copied, gone from it and still on the device, is deleted there.
     func testDeletesOnlyWhatThisMacCopiedAndLost() throws {
-        for name in ["Pawn", "Scrap", "Questie", "Dev", "ByHand", "SPMovie", "Gone"] { try put("\(name)/\(name).toc") }
+        for name in ["Pawn", "Scrap", "Questie", "Dev", "ByHand", "SPMovie", "SPTouchBars", "Gone"] { try put("\(name)/\(name).toc") }
         var device = copied(try XCTUnwrap(MacAddons.scan(root)).folders)
         device["Gone/Gone.toc"] = nil  // deleted there already
-        for name in ["Scrap", "Questie", "Dev", "ByHand", "SPMovie", "Gone"] { try FileManager.default.removeItem(at: root.appending(path: name)) }
+        for name in ["Scrap", "Questie", "Dev", "ByHand", "SPMovie", "SPTouchBars", "Gone"] { try FileManager.default.removeItem(at: root.appending(path: name)) }
         // A developer's checkout in its place isn't a removed addon.
         try FileManager.default.createSymbolicLink(at: root.appending(path: "Dev"), withDestinationURL: root.appending(path: "Pawn"))
         let mac = try XCTUnwrap(MacAddons.scan(root))
-        let before = ["Pawn", "Scrap", "Questie", "Dev", "SPMovie", "Gone"]
+        let before = ["Pawn", "Scrap", "Questie", "Dev", "SPMovie", "SPTouchBars", "Gone"]
         let plan = MacAddons.plan(mac, onDevice: device, managed: ["questie"], copied: before)
         XCTAssertEqual(plan.deletions, ["Scrap"])
         XCTAssertTrue(plan.copies.isEmpty)

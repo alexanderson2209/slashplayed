@@ -94,14 +94,14 @@ final class DeviceInstallTests: XCTestCase {
     }
 
     /// The addons the launcher puts in a game's folder (sp_addons_place): SPMovie everywhere, SPHover only on
-    /// the headset, SPKeyboard only on the iPad and iPhone; a file written only when it's missing or its bytes differ.
+    /// the headset, SPKeyboard only on the iPad and iPhone, SPTouchBars only there and for Forever; a file written only when it's missing or its bytes differ.
     func testAddonsArePlaced() throws {
         let repo = ClientAssemblyTests.repo, addons = repo.appending(path: "addon")
         let game = FileManager.default.temporaryDirectory.appending(path: "sp-addons-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: game) }
-        func place(hover: Bool) -> (ok: Bool, line: String) {
+        func place(hover: Bool, flavor: String = "retail") -> (ok: Bool, line: String) {
             var line: NSString?
-            let ok = sp_addons_place(addons.path, game.path, hover, &line)
+            let ok = sp_addons_place(addons.path, game.path, flavor, hover, &line)
             return (ok, (line as String?) ?? "")
         }
         let movie = game.appending(path: "Interface/AddOns/SPMovie/SPMovie.lua")
@@ -120,9 +120,13 @@ final class DeviceInstallTests: XCTestCase {
         r = place(hover: true)
         XCTAssertEqual(r.line, "addons: 1 up to date, wrote SPMovie/SPMovie.lua SPHover/SPHover.toc SPHover/SPHover.lua")
         XCTAssertEqual(try Data(contentsOf: movie), try Data(contentsOf: addons.appending(path: "SPMovie/SPMovie.lua")))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: game.appending(path: "Interface/AddOns/SPTouchBars").path))
+        XCTAssertEqual(place(hover: true, flavor: "forever").line, "addons: 4 up to date")
+        XCTAssertEqual(place(hover: false, flavor: "forever").line,
+                       "addons: 4 up to date, wrote SPTouchBars/SPTouchBars.toc SPTouchBars/SPTouchBars.lua SPTouchBars/SPTouchBars.tga")
         // An app without them says so.
         var line: NSString?
-        XCTAssertFalse(sp_addons_place(game.appending(path: "none").path, game.path, false, &line))
+        XCTAssertFalse(sp_addons_place(game.appending(path: "none").path, game.path, "retail", false, &line))
         XCTAssertTrue((line as String?)?.contains("FAILED SPMovie/SPMovie.toc (not in the app)") == true, "\(String(describing: line))")
     }
 

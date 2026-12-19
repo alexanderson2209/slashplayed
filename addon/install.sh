@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copies the addons into the client's install root (Documents/_classic_era_ or the flavor's folder, see
 # apps/client/seed.sh and scripts/flavor.sh), where the client looks for Interface/AddOns, as the
-# companion does: SPMovie on every device, SPHover on the headset only, SPKeyboard on the iPad and iPhone. Each TOC lists every flavor's
+# companion does: SPMovie on every device, SPHover on the headset only, SPKeyboard on the iPad and iPhone, and SPTouchBars there for Forever. Each TOC lists every flavor's
 # Interface number (apps/client/flavors.plist), so they're copied as they are. Survives reinstalls. The
 # device is SP_PLATFORM's (scripts/platform.sh, scripts/config.sh).
 set -e
@@ -13,6 +13,9 @@ sp_need_device
 files="SPMovie/SPMovie.toc SPMovie/SPMovie.lua"
 if [ "$SP_PLATFORM" = xros ]; then files="$files SPHover/SPHover.toc SPHover/SPHover.lua"
 else files="$files SPKeyboard/SPKeyboard.toc SPKeyboard/SPKeyboard.lua"; fi
+if [ "$SP_PLATFORM" != xros ] && [ "$SP_FLAVOR" = forever ]; then
+  files="$files SPTouchBars/SPTouchBars.toc SPTouchBars/SPTouchBars.lua SPTouchBars/SPTouchBars.tga"
+fi
 for f in $files; do
   xcrun devicectl device copy to --device "$SP_DEVICE" --domain-type appDataContainer \
     --domain-identifier "$SP_BUNDLE_ID" --source "$f" \

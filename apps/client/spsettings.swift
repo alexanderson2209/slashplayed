@@ -10,7 +10,8 @@
 // In to Apple…, the launcher's own sign-in for one (spapple.m), when it has none or Apple stopped taking it. The email is the one
 // value shown, only on a tap (no Face ID, Optic ID, or passcode: it's the person's own device), and only
 // until the app goes to the background, the sheet closes, or a game starts (sp_settings_hide_email). The
-// forget acts at the tap, after an alert whose default is Cancel. Display: the backing scale (sp_scale). Then a
+// forget acts at the tap, after an alert whose default is Cancel. Display: the backing scale (sp_scale). Touch and
+// On-Screen Controls (iPhone and iPad): finger chords, and the joystick and key buttons (spcontrols.m). Then a
 // section per game (the start screen's, in its order): the build it starts with and where its client came
 // from (spsource-<flavor>: from the Mac, or updated or installed on this device), its region (a picker for every game, sp_game_set_region: Follow Mac
 // or Automatic, its region without a pick, first, then the regions), its WoW Account (splogin.m's, for a Battle.net
@@ -42,6 +43,28 @@ private func setChordRightFinger(_ right: Bool) {
     if right { UserDefaults.standard.set(true, forKey: chordRightFingerKey) }
     else { UserDefaults.standard.removeObject(forKey: chordRightFingerKey) }
     say("touch: click with " + (right ? "right" : "left") + " finger")
+}
+
+// On-Screen Controls (iPhone and iPad), read by the AppKit shim when a game starts (spcontrols.m, which has
+// the same keys, sizes, and limits): which are on (none, until they're turned on), and their sizes. The shim
+// saves where each was dragged to.
+enum ScreenControls {
+    struct Size {
+        let key: String, standard: Double, range: ClosedRange<Double>
+        var now: Double {
+            let saved = (UserDefaults.standard.object(forKey: key) as? NSNumber)?.doubleValue ?? standard
+            return saved.isFinite ? min(range.upperBound, max(range.lowerBound, saved)) : standard
+        }
+    }
+    static let joystick = "sp_joystick_enabled"
+    static let keys = [("ctrl", "Ctrl"), ("shift", "Shift"), ("alt", "Alt"), ("space", "Space")]
+        .map { (enabled: "sp_key_\($0.0)_enabled", position: "sp_key_\($0.0)_position", label: $0.1) }
+    static let joystickSize = Size(key: "sp_joystick_size", standard: 156, range: 100...260)
+    static let keysSize = Size(key: "sp_keys_size", standard: 76, range: 44...152)
+    static func resetPositions() {
+        for key in ["sp_joystick_position"] + keys.map(\.position) { UserDefaults.standard.removeObject(forKey: key) }
+        say("on-screen controls: positions reset")
+    }
 }
 
 // The license files in the app's licenses/ (apps/client/build.sh, the companion's ClientAssembly), by name,
@@ -97,6 +120,9 @@ struct Snapshot {
     var signedUntil: Date?  // when the app stops opening, unless it's renewed (sp_profile_expiry)
     var scale = 0
     var chordRightFinger = false
+    var controls: Set<String> = []  // the on-screen controls that are on, by their keys
+    var joystickSize = ScreenControls.joystickSize.standard
+    var keysSize = ScreenControls.keysSize.standard
     var games: [Game] = []
     var version = "Unknown"
 }
@@ -140,6 +166,9 @@ final class Settings: ObservableObject {
         let scale = UserDefaults.standard.integer(forKey: scaleKey)
         s.scale = scale == 1 || scale == 2 ? scale : 0
         s.chordRightFinger = UserDefaults.standard.bool(forKey: chordRightFingerKey)
+        s.controls = Set(([ScreenControls.joystick] + ScreenControls.keys.map(\.enabled)).filter(UserDefaults.standard.bool))
+        s.joystickSize = ScreenControls.joystickSize.now
+        s.keysSize = ScreenControls.keysSize.now
         s.games = flavors.map { flavor in
             var source: NSString?
             let version = sp_game_build(flavor, &source)?["Version"]
@@ -245,7 +274,7 @@ final class Settings: ObservableObject {
         withTransaction(t) { path = pages }
     }
 
-    // The drill's states: `settings` (the sheet as it opens), `signing`, `display`, `games`, and `about`
+    // The drill's states: `settings` (the sheet as it opens), `signing`, `display`, `controls` (On-Screen Controls), `games`, and `about`
     // (scrolled to that section, or the first game's), `sign-in` (Sign In…'s screen), `sign-in-launch`
     // (the sign-in screen as a launch with no saved sign-in shows it, full screen; it saves nothing),
     // `vpn`, `vpn-other`, `vpn-refused`, `pair`, and `pair-code` (the VPN wait's, with LocalDevVPN installed, as
@@ -287,6 +316,7 @@ final class Settings: ObservableObject {
             "signing": { self.scrollTo?("signing") },
             "renew-signing": { self.scrollTo?("signing"); self.renewSigning() },
             "display": { self.scrollTo?("display") },
+            "controls": { self.scrollTo?("controls") },
             "games": { if let f = self.flavors.first { self.scrollTo?("game-" + f) } },
             "about": { self.scrollTo?("about") },
             "sign-in": { self.signIn() },
@@ -380,6 +410,7 @@ struct SettingsView: View {
                     display
                     #if !os(visionOS)
                     touch
+                    controls
                     #endif
                     ForEach(settings.now.games, id: \.flavor) { game($0) }
                     about
@@ -538,6 +569,49 @@ struct SettingsView: View {
             Text("Touch")
         } footer: {
             Text("Press with two fingers together to right-click, or three to middle-click. The click is where the left or right finger is. Hold two fingers still for a moment, then lift them, for Copy, Paste, and Keyboard. With Accessibility Zoom on, three-finger presses lag.")
+        }
+    }
+
+    // The joystick and the key buttons (spcontrols.m). The sliders show a size as a percentage of the standard one.
+    private var controls: some View {
+        Section {
+            controlToggle("Joystick", ScreenControls.joystick).id("controls")
+            if settings.now.controls.contains(ScreenControls.joystick) {
+                controlSize("Joystick Size", ScreenControls.joystickSize, \.joystickSize)
+            }
+            ForEach(ScreenControls.keys, id: \.enabled) { controlToggle("\($0.label) Button", $0.enabled) }
+            if ScreenControls.keys.contains(where: { settings.now.controls.contains($0.enabled) }) {
+                controlSize("Button Size", ScreenControls.keysSize, \.keysSize)
+            }
+            Button("Reset Positions") { ScreenControls.resetPositions() }
+        } header: {
+            Text("On-Screen Controls")
+        } footer: {
+            Text("The game sees the joystick as a gamepad’s left stick. If it doesn’t move you, type /console GamePadEnable 1 in chat. To move the joystick, hold its ↔ for two seconds, then drag. Hold a button to hold its key, and drag it to move it. The controls hide while the on-screen keyboard is up, and while a game controller is connected.")
+        }
+    }
+
+    private func controlToggle(_ name: String, _ key: String) -> some View {
+        Toggle(name, isOn: Binding(get: { settings.now.controls.contains(key) }, set: {
+            UserDefaults.standard.set($0, forKey: key)
+            say("on-screen controls: \(name) \($0 ? "on" : "off")")
+            settings.reload()
+        }))
+    }
+
+    private func controlSize(_ name: String, _ size: ScreenControls.Size, _ value: WritableKeyPath<Snapshot, Double>) -> some View {
+        LabeledContent(name) {
+            HStack {
+                Slider(value: Binding(get: { settings.now[keyPath: value] }, set: {
+                    settings.now[keyPath: value] = $0
+                    UserDefaults.standard.set($0, forKey: size.key)
+                }), in: size.range, step: 4)
+                .frame(maxWidth: 220)
+                .accessibilityLabel(name)
+                Text("\(Int((settings.now[keyPath: value] / size.standard * 100).rounded()))%")
+                    .monospacedDigit()
+                    .frame(minWidth: 52, alignment: .trailing)
+            }
         }
     }
     #endif

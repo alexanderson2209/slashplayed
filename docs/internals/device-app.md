@@ -316,14 +316,28 @@ so a diagnostics export always has it.
 
 ### The addons
 
-The device app carries the addons, `addons/SPMovie/`, `addons/SPHover/`, and `addons/SPKeyboard/` (their
-`.toc` and `.lua` as `addon/` has them; `apps/client/build.sh` and the companion's `ClientAssembly` both
+The device app carries the addons, `addons/SPMovie/`, `addons/SPHover/`, `addons/SPKeyboard/`, and
+`addons/SPTouchBars/` (their `.toc` and `.lua`, and SPTouchBars' artwork, as `addon/` has them; `apps/client/build.sh` and the companion's `ClientAssembly` both
 bundle them, on both platforms). Before each start, once the game is picked, the launcher puts them in
 the game's `Interface/AddOns/` (`sp_addons_place` in `spcdn.m`): SPMovie on every device, SPHover on the
 headset only (the iPad and iPhone have a real pointer), SPKeyboard on the iPad and iPhone only (the
-on-screen keyboard), each file written when the game's copy is missing or its bytes differ. Each TOC
-lists every flavor's Interface number, so one copy suits each game. A changed addon reaches a device with
+on-screen keyboard), and SPTouchBars on those for Forever, each file written when the game's copy is missing or its bytes differ. Each TOC
+lists every flavor's Interface number, so one copy suits each game (SPTouchBars', Forever's only). A changed addon reaches a device with
 the rebuild the companion's resources digest asks for (`ClientBuild`).
+
+**SPTouchBars** (`addon/SPTouchBars/`, ported from the Slashplayed Enhanced fork) is the touch spell buttons
+and utility bar, off until the player turns it on (`## DefaultState: disabled`). Its assignments are its own,
+never the game's action slots; secure snippets pick among them by modifier and set, so they change in combat.
+It can't see the shim's on-screen controls, so its starting layout is fixed clear of where those start on an
+unfolded iPhone Duo, and of the game's minimap, quest list, target frame, and menu buttons there. It starts
+with what's on the game's bars, read once a character (`fillOnce`), never written. Forever has two interfaces,
+keyboard and controller, kept in its `InputDeviceInterfaceStyle` setting whatever is connected; the controller's
+has no menu buttons to tap, so the addon offers the keyboard's, then reloads, since changing it runs the game's
+code from the addon's. Interact and Jump click the controller layout's own buttons, which work while hidden. The shim's joystick is a gamepad to the game, so the addon puts itself away for a
+button or stick the joystick hasn't got, not for a connection: transparent at once (allowed in combat), and
+hidden by the state driver outside combat. The normal bars are hidden only once something is assigned.
+`addon/test/sptouchbars.lua` tests it, the layout too, against a mock that refuses what the game blocks in
+combat. `art/` has its texture's source.
 
 **Addons people install** (`spaddons.m`, Foundation only and tested in the companion's `AddonsTests`; its
 Settings pages are `spaddonsscreen.swift`). There's no key and no partner: the catalog,
@@ -337,8 +351,8 @@ for the game. The zip reader is our own over zlib: it refuses absolute paths, `.
 zip64, encryption, and other compression methods, and checks each entry's size and CRC. Each folder is
 unpacked under `Library/spaddons-staging/` and swapped into `AddOns/` in one `renamex_np(RENAME_SWAP)`.
 `Library/spaddons-<flavor>.json` records what Slashplayed installed (id, version, source, file, SHA-256,
-folders, requirements); only those folders are ever updated or removed, never SPMovie, SPHover, or
-SPKeyboard, and a folder added by hand only when the person taps Update on a catalog addon that has it.
+folders, requirements); only those folders are ever updated or removed, never SPMovie, SPHover,
+SPKeyboard, or SPTouchBars, and a folder added by hand only when the person taps Update on a catalog addon that has it.
 Every operation runs on one serial queue. The start screen starts a check in the background (at most every
 3 hours: the catalog, GitHub links' latest releases, and with Update Automatically on, the updates),
 and once a game is picked `sp_addons_hold` stops any swap, since the game reads `AddOns/` from then on.

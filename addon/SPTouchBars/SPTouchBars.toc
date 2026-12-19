@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: SPTouchBars
+## IconTexture: Interface\Icons\Ability_DualWield
+## Notes: Round spell buttons and a utility bar for touch. Turn it on here, then type /sptouch in game.
+## DefaultState: disabled
+## SavedVariablesPerCharacter: SPTouchBarsDB
+SPTouchBars.lua

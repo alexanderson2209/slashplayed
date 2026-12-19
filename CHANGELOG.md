@@ -15,6 +15,13 @@ All notable changes to Slashplayed are documented here. The format is based on
 - Slashplayed's Settings has Renew Signing Now, under Signing: it renews the app's signing whenever you
   like, instead of waiting for a game to start in the last 3 days. It needs the Apple token (Sign In to
   Apple…) and your loopback VPN on.
+- On an iPad or iPhone, you can put a joystick and Ctrl, Shift, Alt, and Space buttons over the game. The
+  joystick is on to start with on an iPhone; turn the rest on or off, and change their size, in
+  Slashplayed's Settings, under On-Screen Controls. Drag them where you want them. They all hide while a game controller is connected.
+- In WoW Forever on an iPad or iPhone, a new addon, SPTouchBars, puts big round spell buttons by your right
+  thumb, a bar for potions, food, and macros, and buttons to interact, jump, and pick a target. Turn it on in
+  AddOns on the character screen. It starts with what's on your action bars; type `/sptouch` in the game to
+  change and arrange it.
 
 ### Changed
 

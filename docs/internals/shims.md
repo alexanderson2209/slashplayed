@@ -21,7 +21,7 @@ The hand-written families:
 | Directory | Library | What it does |
 |---|---|---|
 | `shims/system/` | libSystem | The JIT prepare and alias ([Running the client](loading.md#executable-memory-under-txm)). Sandbox fixes: path redirection, shared memory, `SIGPIPE`. Tracing (`SP_SYSTEM_TRACE=1`). The device console log. |
-| `shims/appkit/` | AppKit | `spuikit.m` (the event loop coroutine), `spwindow.m` (screen, window, view geometry), `spevent.m` (input), `spimage.m` (bitmaps, images, cursors), `sphover.m` (look highlights), `spstats.m` (play-session stats), `sploading.m` (the loading screen until the client's first frame), `spclipboard.m` (the clipboard), `sptouchpad.m` (touchpad swipes). `spnotice.m`, built into the CoreFoundation shim: the client's data setup dialog (below). |
+| `shims/appkit/` | AppKit | `spuikit.m` (the event loop coroutine), `spwindow.m` (screen, window, view geometry), `spevent.m` (input), `spimage.m` (bitmaps, images, cursors), `sphover.m` (look highlights), `spstats.m` (play-session stats), `sploading.m` (the loading screen until the client's first frame), `spclipboard.m` (the clipboard), `sptouchpad.m` (touchpad swipes), `spcontrols.m` (the on-screen joystick and key buttons, included by `spevent.m`). `spnotice.m`, built into the CoreFoundation shim: the client's data setup dialog (below). |
 | `shims/coregraphics/` | CoreGraphics | `spdisplay.m`: one display matching NSScreen; cursor association and warping for mouselook. |
 | `shims/audio/` | CoreAudio, AudioToolbox | A fake HAL device, the macOS HAL output unit mapped to RemoteIO, and no microphone. |
 | `shims/security/` | Security | The client's legacy CSSM crypto calls over CommonCrypto; Secure Transport logging; the bundled root certificates for the client's certificate query. |
@@ -222,6 +222,25 @@ and scroll events and `NSTextInputClient`), with no event taps. `spevent.m`:
   out of sight there and a tap on a box brings nothing up (GitHub issue #158, an authenticator's code),
   a Keyboard button sits in the game's top right until the strip first shows, while no keyboard is up
   and none is connected; it opens the keyboard at the last touch on the game, or the game's middle.
+- **On-screen controls (iPhone and iPad).** A left joystick, and Ctrl, Shift, Alt, and Space buttons
+  (`spcontrols.m`, ported from the Slashplayed Enhanced fork), each off until it's turned on in Settings, except
+  the joystick on an iPhone (`sp_controls_defaults`, which the launcher calls before its Settings can show).
+  They're UIKit views of their own over the input view, so their touches never join its chords, drags, or
+  edit menu. The joystick sets the left stick of a hidden `GCVirtualController`, which the client reads as
+  any gamepad (with `GamePadEnable` on, which the launcher adds to `Config.wtf` when the joystick is on and the
+  file has none); it connects at the stick's first touch, since the first frame can
+  come before the client's gamepad handling is up, and disconnects when the app leaves the foreground. A
+  margin around the stick takes near misses, from fingers only. A button presses its key through the
+  hardware keyboard's path, and a key held both ways is up when both are. Two orderings matter: a finger
+  landing on a button in the same event as a tap presses its key before the tap, and lifting a button
+  resolves a waiting chord first, so a quick modified tap keeps its modifier. The controls are laid out in
+  the game rect less the safe area, from the first frame (the buttons' starting places are spaced for the
+  window, so a folded iPhone Duo's don't overlap), and hide while the on-screen keyboard is up, the
+  controller staying connected. They hide too while a gamepad that isn't the joystick's own is connected, and
+  the joystick's disconnects, so the client reads the player's. While the stick is held
+  the client warps its cursor to the middle of the window, so a finger's press and release put the cursor
+  back at the finger first (`sp_cursor_to_finger`), or a button tapped while walking would click the middle. `shims/appkit/test/test.sh
+  [ipad|iphone]` tests them in a simulator, with no game.
 - **Mouselook.** The client hides the cursor, dissociates it from the mouse and reads drag deltas. The
   CoreGraphics shim's cursor calls go to the AppKit shim; while dissociated, deltas come from
   `GCMouse`'s raw movement and the position stays put. iPadOS honours pointer lock, so it's on by

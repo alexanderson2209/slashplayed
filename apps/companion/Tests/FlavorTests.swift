@@ -45,6 +45,11 @@ final class FlavorTests: XCTestCase {
             XCTAssertEqual(numbers, Flavor.allCases.map(\.toc), name)
         }
         XCTAssertEqual(Flavor.retail.toc, 120105)
+        // SPTouchBars is Forever's only, and off until the player turns it on.
+        let bars = try String(contentsOf: Self.repo.appending(path: "addon/SPTouchBars/SPTouchBars.toc"), encoding: .utf8)
+            .split(separator: "\n")
+        XCTAssertTrue(bars.contains("## Interface: \(Flavor.forever.toc)"))
+        XCTAssertTrue(bars.contains("## DefaultState: disabled"))
     }
 
     /// The toc from a build's version, as flavors.plist's comment gives the rule: 12.1.5.70575 is 120105.
