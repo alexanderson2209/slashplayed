@@ -37,6 +37,46 @@ The first start of each game takes a few minutes while it fetches its data from 
 minutes to character select for Classic Era on an iPhone over Wi-Fi). After that, it fetches what
 each zone needs while the game is on screen.
 
+## On-screen controls
+
+On an iPad or iPhone, the start screen's **Settings > On-Screen Controls** adds a joystick and **Ctrl**,
+**Shift**, **Alt**, and **Space** buttons over the game. On an iPhone the joystick is on to start with;
+the rest are off until you turn them on.
+
+- **Joystick.** It walks your character, slower the less you push. The game sees it as a gamepad's left
+  stick, so Slashplayed turns on the game's gamepad support. If you've turned that off and the joystick does
+  nothing, type `/console GamePadEnable 1` in the game's chat. To move the joystick, hold its **↔** for two seconds, until its border fills, then drag. A **!** on it means it
+  couldn't connect; touch it again.
+- **Buttons.** A button holds its key while you hold it, so hold Shift with one finger and tap with
+  another to Shift-click. Drag a button to move it.
+
+Settings also has their sizes and **Reset Positions**. The controls hide while the on-screen
+keyboard is up, and while a game controller is connected.
+
+### Spells and items in Forever
+
+In WoW Forever on an iPad or iPhone, the **SPTouchBars** addon adds touch buttons for spells, items, and
+macros. Turn it on once: on the character screen, tap **AddOns**, check **SPTouchBars**, then tap **Okay**.
+
+The buttons start with the spells, macros, and items on your action bars. If the game is showing its
+controller layout (clusters of A, B, X, and Y buttons), the addon offers to switch to the touch layout, and
+offers the controller's again when you use one. Either way the screen reloads. To change the buttons:
+
+1. In the game, type `/sptouch` in chat. Outside combat only.
+2. Open your spellbook, bags, or macros, and drag what you want onto a button. The round buttons are for
+   spells and the square ones for consumables, but each takes anything.
+3. Drag a button to move it, and use the panel to change sizes and how many there are. Tap **Done**.
+
+- Holding **Ctrl**, **Alt**, or **Shift** shows another set of round buttons, and so does the arrows button.
+  In the panel, **Layer** picks the set you're filling.
+- **Interact** talks, loots, or attacks, **Target** picks the next enemy, and **Jump** jumps.
+- After you put new spells on your action bars, **More... > Fill empty buttons from my bars** adds them.
+- Your normal action bars hide once there's something on a button, and keep what's on them. To show
+  them too, use **More... > Default bars** in the panel.
+- The buttons start where they suit an unfolded iPhone Duo. On another screen, or folded, you may need to
+  move some.
+- They go away when you press a button on a game controller, and come back when it disconnects.
+
 ## Signing in
 
 The first time, Slashplayed asks for your **Battle.net email and password**. It keeps them in the
@@ -160,8 +200,8 @@ A paid **Apple Developer Program** membership signs for a year, with none of tho
   the game install, and update checks. Changing the team or bundle ID
   prefix makes a new app on each device, with no game files: they're fetched or copied again.
 - **The device** (the gear on Slashplayed's start screen): the saved sign-in, each game's build and
-  where it came from, its region, its WoW account, its addons, Open in Files, Reset Game Settings, and
-  Display (the render scale).
+  where it came from, its region, its WoW account, its addons, Open in Files, Reset Game Settings,
+  Display (the render scale), and on an iPad or iPhone, Touch and [On-Screen Controls](#on-screen-controls).
 
 ## Updates
 

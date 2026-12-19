@@ -79,7 +79,7 @@ supported yet. `scripts/recon/check-patch.sh` gives the same answer. To fix it:
    `scripts/recon/gen_stubs.py`).
 4. If the patch changed a game's version, set its `toc` in `apps/client/flavors.plist` and in the
    addons' TOCs (`addon/SPHover/SPHover.toc`, `addon/SPMovie/SPMovie.toc`,
-   `addon/SPKeyboard/SPKeyboard.toc`), or the game flags the
+   `addon/SPKeyboard/SPKeyboard.toc`, and for Forever `addon/SPTouchBars/SPTouchBars.toc`), or the game flags the
    addons as out of date. `FlavorTests` checks the TOCs against `flavors.plist`.
 5. Rebuild (`shims/build.sh`, `apps/companion/build.sh`), run the tests, and try each affected game on
    a device.

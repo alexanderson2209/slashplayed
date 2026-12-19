@@ -10,6 +10,7 @@
 
 #import <GameController/GameController.h>
 #include <objc/message.h>
+#include <stdatomic.h>
 
 __asm__(".linker_option \"-framework\", \"GameController\"");
 __asm__(".linker_option \"-framework\", \"CoreGraphics\"");  // the cursor image
@@ -265,15 +266,25 @@ static SPEvent *sp_repeat_key;
 static NSTimeInterval sp_repeat_at;
 static const NSTimeInterval sp_repeat_delay = 0.42, sp_repeat_interval = 0.083;
 
-static void sp_key(UIKey *key, BOOL down) {
-    unsigned usage = (unsigned)key.keyCode;
+// A hardware key and its on-screen button (spcontrols.m) can be down at once: the key is down until both are
+// up, so what one does while the other holds it goes no further. touch: the button's.
+static NSMutableIndexSet *sp_keys_hardware, *sp_keys_touch;  // HID usages down
+
+static void sp_key_input(unsigned usage, NSString *characters, NSString *ignoring, BOOL down, BOOL touch) {
     unsigned short mac = usage < 256 ? sp_hid_to_mac[usage] : 0;
     if (!mac && usage != 0x04) {  // 0x04 (a) is the one key whose code is 0
         // The usage only: its characters are typed text, and are logged only on a run that opts in.
-        NSString *chars = sp_input_log_text() ? [NSString stringWithFormat:@" '%@'", key.characters] : @"";
+        NSString *chars = sp_input_log_text() ? [NSString stringWithFormat:@" '%@'", characters] : @"";
         sp_stub_log([NSString stringWithFormat:@"input: unmapped HID usage 0x%x%@", usage, chars].UTF8String);
         return;
     }
+    if (!sp_keys_hardware) {
+        sp_keys_hardware = [NSMutableIndexSet indexSet];
+        sp_keys_touch = [NSMutableIndexSet indexSet];
+    }
+    NSMutableIndexSet *mine = touch ? sp_keys_touch : sp_keys_hardware;
+    if (down) [mine addIndex:usage]; else [mine removeIndex:usage];
+    if ([touch ? sp_keys_hardware : sp_keys_touch containsIndex:usage]) return;
     NSUInteger flag, dev;
     if (sp_modifier_bits(mac, &flag, &dev)) {
         if (flag == SPCapsLock) {
@@ -295,8 +306,8 @@ static void sp_key(UIKey *key, BOOL down) {
         e->characters = e->charactersIgnoringModifiers = [NSString stringWithCharacters:&fc length:1];
         if (fc >= 0xF700) e->modifierFlags |= SPFunction;
     } else {
-        e->characters = key.characters ?: @"";
-        e->charactersIgnoringModifiers = key.charactersIgnoringModifiers ?: e->characters;
+        e->characters = characters ?: @"";
+        e->charactersIgnoringModifiers = ignoring ?: e->characters;
     }
     if (sp_is_keypad(mac) || (mac >= 0x7B && mac <= 0x7E)) e->modifierFlags |= SPNumericPad;
     sp_post(e);
@@ -306,6 +317,10 @@ static void sp_key(UIKey *key, BOOL down) {
     } else if (sp_repeat_key && sp_repeat_key->keyCode == mac) {
         sp_repeat_key = nil;
     }
+}
+
+static void sp_key(UIKey *key, BOOL down) {
+    sp_key_input((unsigned)key.keyCode, key.characters, key.charactersIgnoringModifiers, down, NO);
 }
 
 // Command+<key> pressed as a hardware keyboard presses it, so the game's own shortcut runs (the touch edit
@@ -490,6 +505,15 @@ static void sp_set_mouse_frozen(BOOL frozen) {
                      sp_pointer_offset.x, sp_pointer_offset.y].UTF8String);
 }
 
+// A finger's press and release are where the finger is, even when the client has moved the cursor since: with
+// the on-screen joystick held it warps its cursor to the middle of the window every frame, so a tap at the same
+// point as the last one, or the release of any tap, would land there instead of on the button tapped. While the
+// cursor is frozen (mouselook) the client owns its place, as on a Mac.
+static void sp_cursor_to_finger(CGPoint p) {
+    if (sp_mouse_frozen || (p.x == sp_mouse.x && p.y == sp_mouse.y)) return;
+    sp_mouse_moved_to(p, sp_motion_type(), NO);
+}
+
 // Ignores a down for a button already down and an up for one already up: buttons can be reported
 // by both the touch's button mask and GCMouse.
 static void sp_mouse_button(NSInteger button, BOOL down, CGPoint p) {
@@ -568,6 +592,8 @@ static SPHoverLayer *sp_hover_layer;
 // the cursor is placed from it too.
 static void sp_game_moved(CGRect game) {
     sp_hover_layer.frame = game;
+    // An iPhone turned over moves the island's side with no change in this view's size or safe area.
+    [sp_window.rootViewController.view setNeedsLayout];
     sp_cursor_update();
 }
 
@@ -807,6 +833,15 @@ static double sp_chord_window(void) {
     return w;
 }
 
+// ---- the on-screen controls (iPhone and iPad)
+
+static void sp_touch_key(unsigned usage, BOOL down) {
+    NSString *text = usage == 0x2C ? @" " : @"";  // Space is the one that types
+    sp_key_input(usage, text, text, down, YES);
+}
+
+#include "spcontrols.m"
+
 // ---- the touch edit menu (iPhone and iPad)
 //
 // With no hardware keyboard there's no Cmd+V or Cmd+C, so a gesture opens iOS's edit menu with Paste and
@@ -845,6 +880,9 @@ static double sp_chord_window(void) {
     CGPoint _press_start;                 // where (UIKit)
     NSUInteger _press_fingers;            // fingers that landed while it was down, it included
     BOOL _press_moved;                    // it moved past a tap's slop
+#if !TARGET_OS_VISION
+    SPControls *_controls;                // the joystick and the key buttons
+#endif
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -892,6 +930,10 @@ static double sp_chord_window(void) {
     sp_cursor_view.hidden = YES;
     sp_cursor_view.layer.zPosition = 2000;
     [self addSubview:sp_cursor_view];
+#if !TARGET_OS_VISION
+    _controls = [[SPControls alloc] initWithFrame:self.bounds];
+    [self addSubview:_controls];
+#endif
     if (!getenv("SP_CURSOR_SYSTEM")) [self addInteraction:[[UIPointerInteraction alloc] initWithDelegate:self]];
     [NSNotificationCenter.defaultCenter addObserverForName:UIPointerLockStateDidChangeNotification object:nil queue:nil
                                                 usingBlock:^(NSNotification *n) {
@@ -1028,6 +1070,14 @@ static double sp_chord_window(void) {
 #endif
 
 #if !TARGET_OS_VISION
+// The controls go in the game, inside the safe area. Again when the keyboard comes or goes (spkeyboard.m's
+// sp_kb_button_update), the game rect moves (sp_game_moved), and the game's first frame comes (sploading.m).
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect safe = UIEdgeInsetsInsetRect(self.bounds, self.safeAreaInsets);
+    [_controls layoutInRect:CGRectIntersection(safe, sp_game_rect()) keyboard:sp_keyboard_up()];
+}
+
 // The black strip beside the game (an iPhone's Dynamic Island side) is outside the client's window, as
 // the desktop is beside a Mac window, so it isn't part of this view once the client has a window: a
 // touch, click or scroll that starts there reaches no one (rather than being clamped to the game's edge,
@@ -1164,6 +1214,9 @@ static double sp_chord_window(void) {
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+#if !TARGET_OS_VISION
+    [_controls pressKeysBegunIn:event];
+#endif
     for (UITouch *t in touches) {
         // A pinch has no pointer to draw a cursor at.
         if (!_touches.count) {
@@ -1227,6 +1280,7 @@ static double sp_chord_window(void) {
     if (logged++ < 20)
         sp_stub_log([NSString stringWithFormat:@"input: %lu-finger chord, button %lu, %s finger",
                      (unsigned long)n, (unsigned long)button, n == 1 ? "only" : right ? "right" : "left"].UTF8String);
+    sp_cursor_to_finger(at);
     [self sp_buttons:[self sp_mask:nil touches:nil] at:at];
     CGPoint now = [self sp_location:lead];
     if (now.x != sp_pointer.x || now.y != sp_pointer.y) sp_mouse_moved_to(now, sp_motion_type(), NO);
@@ -1292,7 +1346,11 @@ static double sp_chord_window(void) {
     // A finger lifting in the window resolves the chord first, so a quick tap is a click.
     if ([touches intersectsSet:[NSSet setWithArray:_chord]]) [self sp_chord_resolve];
 #endif
-    CGPoint p = _touches.count > touches.count ? sp_pointer : [self sp_location:[self sp_mover:touches]];
+    UITouch *mover = [self sp_mover:touches];
+    CGPoint p = _touches.count > touches.count ? sp_pointer : [self sp_location:mover];
+#if !TARGET_OS_VISION
+    if (_touches.count <= touches.count && sp_finger(mover)) sp_cursor_to_finger(p);
+#endif
     [self sp_remove:touches];
     [self sp_buttons:[self sp_mask:event touches:touches] at:p];
 #if !TARGET_OS_VISION
@@ -1341,6 +1399,13 @@ static double sp_chord_window(void) {
     [self pressesEnded:presses withEvent:event];
 }
 @end
+
+#if !TARGET_OS_VISION
+static void sp_controls_flush_chord(void) {
+    SPInputView *v = (SPInputView *)sp_window.rootViewController.view;
+    if ([v isKindOfClass:SPInputView.class]) [v sp_chord_resolve];
+}
+#endif
 
 static UIViewController *sp_make_root_view_controller(void) {
     UIViewController *vc = [[SPRootViewController alloc] init];

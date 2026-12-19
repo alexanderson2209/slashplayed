@@ -19,7 +19,7 @@ NSArray<NSDictionary *> *_Nullable sp_zip_addon_folders(NSData *zip, NSArray<NSN
 
 // Unpacks the entries under each of `folders`' prefixes ({"name", "path"}) into <into>/<name>/, refusing the
 // whole zip as sp_zip_addon_folders does, and a folder name that isn't one WoW loads or is Slashplayed's own
-// (SPMovie, SPHover, SPKeyboard). Entries outside the prefixes are skipped. Each entry's size and CRC are checked.
+// (SPMovie, SPHover, SPKeyboard, SPTouchBars). Entries outside the prefixes are skipped. Each entry's size and CRC are checked.
 BOOL sp_zip_unpack(NSData *zip, NSArray<NSDictionary *> *folders, NSString *into, NSString *_Nullable *_Nonnull problem);
 
 // ---- the catalog
@@ -36,7 +36,7 @@ NSArray<NSDictionary *> *sp_addons_offered(NSDictionary *_Nullable catalog, NSSt
 // `game` is the game's folder (Documents/_<flavor>_), `record` its record of what Slashplayed installed
 // (Library/spaddons-<flavor>.json: each addon's id, name, version, source, file and SHA-256, folders, and
 // requirements), `staging` a folder in Library/ for downloads and the swaps (the same volume as Documents/,
-// so each folder moves in one rename). SPMovie, SPHover, and SPKeyboard, Slashplayed’s own, are never listed or touched,
+// so each folder moves in one rename). SPMovie, SPHover, SPKeyboard, and SPTouchBars, Slashplayed’s own, are never listed or touched,
 // and neither is a folder no record owns, unless the person installs a catalog addon of that folder's name.
 
 // What's in the game's Interface/AddOns, for Settings' Installed list: one row per recorded addon, then per

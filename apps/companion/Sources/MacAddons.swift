@@ -24,7 +24,7 @@ enum MacAddons {
     }
 
     /// Slashplayed's own, which its launcher places (spaddons.m's `ours`).
-    static let ours: Set<String> = ["spmovie", "sphover", "spkeyboard"]
+    static let ours: Set<String> = ["spmovie", "sphover", "spkeyboard", "sptouchbars"]
 
     static func directory(_ flavor: Flavor, in root: URL) -> URL {
         root.appending(path: "\(flavor.folder)/Interface/AddOns", directoryHint: .isDirectory)

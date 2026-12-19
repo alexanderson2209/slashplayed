@@ -187,6 +187,11 @@ static void sp_loading_remove(void) {
 // down. Not inline: the main thread is the client's, so the screen goes on the next UIKit turn, which
 // comes with the client's first frames.
 static void sp_loading_frame(void) {
+#if !TARGET_OS_VISION
+    // The on-screen controls (spcontrols.m) show from here, whatever a loading-screen drill does.
+    if (!atomic_load(&sp_game_presented) && !atomic_exchange(&sp_game_presented, true))
+        dispatch_async(dispatch_get_main_queue(), ^{ [sp_window.rootViewController.view setNeedsLayout]; });
+#endif
     if (sp_loading_drill != -2 || sp_loading_presented || atomic_exchange(&sp_loading_presented, 1)) return;
     dispatch_async(dispatch_get_main_queue(), ^{ sp_loading_remove(); });
 }

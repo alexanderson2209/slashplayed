@@ -23,7 +23,7 @@ static const NSUInteger max_zip = 300u << 20, max_unpacked = 1u << 30;
 
 // Slashplayed's own addons (sp_addons_place): never listed, installed over, or removed here.
 static BOOL ours(NSString *folder) {
-    for (NSString *mine in @[@"SPMovie", @"SPHover", @"SPKeyboard"])
+    for (NSString *mine in @[@"SPMovie", @"SPHover", @"SPKeyboard", @"SPTouchBars"])
         if ([folder caseInsensitiveCompare:mine] == NSOrderedSame) return YES;
     return NO;
 }
