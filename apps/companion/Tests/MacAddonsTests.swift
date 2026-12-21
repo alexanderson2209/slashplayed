@@ -103,6 +103,23 @@ final class MacAddonsTests: XCTestCase {
         XCTAssertEqual(MacAddons.onDevice(["_classic_era_/.flavor.info": info], .classicEra)?.count, 0)
     }
 
+    /// Every game copies from its own folder on the Mac to the same folder on the device, and only its AddOns.
+    func testEachGameUsesItsOwnFolder() {
+        let info: MacAddons.Info = (1, Date(timeIntervalSince1970: 0))
+        let install = URL(fileURLWithPath: "/Applications/World of Warcraft")
+        let expected: [Flavor: String] = [.classicEra: "_classic_era_", .anniversary: "_anniversary_", .classic: "_classic_",
+                                          .retail: "_retail_", .forever: "_forever_"]
+        XCTAssertEqual(Set(Flavor.allCases), Set(expected.keys))
+        for flavor in Flavor.allCases {
+            let folder = expected[flavor]!
+            XCTAssertEqual(MacAddons.directory(flavor, in: install).path, "/Applications/World of Warcraft/\(folder)/Interface/AddOns")
+            // Each game's own addons, and none of its settings or another game's addons.
+            var documents = ["\(folder)/Interface/AddOns/Pawn/Pawn.toc": info, "\(folder)/WTF/Account/A/SavedVariables/Pawn.lua": info]
+            for other in expected.values where other != folder { documents["\(other)/Interface/AddOns/Other/Other.toc"] = info }
+            XCTAssertEqual(MacAddons.onDevice(documents, flavor).map { Array($0.keys) }, ["Pawn/Pawn.toc"], "\(flavor)")
+        }
+    }
+
     /// The background copy waits for an update to finish unpacking, then goes once.
     func testDueOnceChangedAndSettled() throws {
         var watch = MacAddons.Watch()
