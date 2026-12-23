@@ -131,6 +131,8 @@ pub enum Wait {
     Trust { device: String },
     /// Developer Mode is off, with Slashplayed installed: its steps on the device (DEVELOPER_MODE_STEPS).
     DeveloperMode { device: String },
+    /// The sign-in waiting out a busy Apple sign-in server (account.rs; issue #188).
+    AppleBusy,
 }
 
 impl Wait {
@@ -148,6 +150,7 @@ impl Wait {
             Wait::DeveloperMode { device } => {
                 format!("Developer Mode is off on {device}. On it: {}", DEVELOPER_MODE_STEPS.join(" "))
             }
+            Wait::AppleBusy => crate::account::BUSY.to_string(),
         }
     }
 }
@@ -215,7 +218,7 @@ impl Done {
                     .into(),
             );
             out.push(if self.renews {
-                "Its signing lasts 7 days. It renews itself when a game starts in the last 3; if it can't, its start screen says so, and running this again fixes it.".into()
+                "Its signing lasts 7 days. It renews itself when a game starts in the last 5; if it can't, its start screen says so, and running this again fixes it.".into()
             } else {
                 "Run this again within 7 days, or the app stops opening.".into()
             });

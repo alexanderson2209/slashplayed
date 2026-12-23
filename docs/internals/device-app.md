@@ -115,24 +115,56 @@ The dev-only drill that opens each of these screens in a given state is in
 
 **Renewing the app's profiles** (`spapple.m`'s `sp_profiles_renew`) uses the JIT helper's [profiles
 request](loading.md#the-on-device-jit-helper) at every launch of a game, after the sign-in and before the
-attach. When the app's or its helper's profiles have less than 3 days left (the earlier of the two: the
+attach. When the app's, its helper's, or its tunnel's profiles have less than 5 days left (the earliest:
+a paid team's app has the tunnel, [its own loopback VPN](loading.md#slashplayeds-own-loopback-vpn); the
 embedded ones and the copies of earlier renewals in `Library/spprofiles/`), the launcher asks Apple for
 new ones with the Apple token the device keeps ([the host tool](host-tool.md) pushes it, or the
 launcher's own sign-in makes it, below), through `spapple`, a Rust static library on the vendored
 isideload (`scripts/build-spapple.sh`). A free team's App IDs lapse 7 days after they're made, so one
 that's gone is made again first, under the same identifier, with increased-memory-limit for the app's;
-the profiles already on the device stay valid until their own day either way. The helper installs the new
-pair and the launcher keeps copies. Nothing stops the launch: on a failure the profiles still have days
+the profiles already on the device stay valid until their own day either way (the tunnel's App ID, a paid
+team's, doesn't lapse). The helper installs the new ones and the launcher keeps copies. Nothing stops the launch: on a failure the profiles still have days
 left. The app's signing ends at the earlier of those profiles and the certificate it's signed with,
 and only profiles that list that certificate count: at every start the launcher finds which of the
 embedded profile's certificates is inside its own code signature (the executable's `LC_CODE_SIGNATURE`
 blob carries the leaf in its CMS signature) and writes it to `Library/spsigner.json` (its SHA-256, its
 notAfter, and the app's bundle path) for [the host tool](host-tool.md)'s Pair Only, which can't read the
 bundle. A person's certificates often share one name, so the name can't say which. No renewal outlasts the
-certificate, so when it's what ends the signing within the 3 days, the launcher asks Apple for nothing and
-writes `resign`. The outcome goes to `Library/sprenew.txt` (`ok`, `failed`, `signin`, `signedin`, or `resign`, with the time
-the app stops opening), which the start screen and Settings read to say when the app stops opening and to
-offer Sign In to Apple… when the token is missing or refused. Without a token and with no sign-in on the
+certificate, so when it's what ends the signing within the 5 days, the launcher asks Apple for nothing and
+writes `resign`. A team profile lists the team's certificates as they are now, so when a new one doesn't
+list the certificate the app is signed with, that certificate is no longer on the team (revoked, say by
+another computer's companion at the team's limit, or another tool on the same Apple ID): the launcher
+installs nothing and writes `revoked`, since no renewal keeps the app opening then. A renewal counts only
+when the app's date moved: one whose new profiles end no later than the old ones writes `unchanged`, and
+the next launch tries again; it's never taken for a revoked certificate. Apple doesn't cap a profile
+fetched early at the old one's day (2026-12-22: two free profiles fetched through Xcode minutes apart each ran
+7 days from their own fetch), so a date that stays put after a renewal is the certificate's end, written as
+`resign` (a paid team's year-long profiles outlast its certificate), or something wrong. The outcome goes to `Library/sprenew.txt`
+(`ok`, `failed`, `signin`, `signedin`, `resign`, `revoked`, or `unchanged`, with the time the app stops
+opening), which the start screen and Settings read to say when the app stops opening, to offer Sign In to
+Apple… when the token is missing or refused, and to say to run the companion again when the certificate
+is gone. A launch with nothing due writes `ok` only over a word that says nothing's wrong: `signin`,
+`failed`, `revoked`, and `unchanged` stay (the history notes the launch) until something answers them. A
+renewal that works writes `ok`; a sign-in here, or a token the host tool pushes, turns `signin` into
+`signedin`; and a new signing (the companion again) makes the word stale, since the profiles then last past
+its date. The window is 5 days: free-team profiles fetched minutes after the App ID was made and about 2.4
+hours before it lapsed each got 7 days from the fetch (2026-12-22), so renewing sooner loses nothing and
+gives a player three or four launches to renew in, where 3 days often gave one; mid-week fetches aren't
+measured. Each outcome, including the launches that had nothing to renew, is also a line of
+`Documents/sprenew.log` (the last 200: the time, the word, the date after and before, and the reason's
+kind, with Apple's error number and HTTP status but never the problem's text, which names team and bundle
+IDs). It's in `Documents/` so a person whose app won't open can share it from Files, and the console
+logs' rotation never touches it; Pull Device Logs and Export Diagnostics fetch both files.
+
+When a launch's renewal finds Apple refusing the token (`signin` from a refusal, not a missing token), a
+dialog says so before the game starts (`sp_profiles_warn`, between the renewal and the attach): the day the
+app stops opening, **Sign In to Apple…** (the launcher's sign-in, below; a token it keeps is renewed with
+at once), and **Play Anyway**. The start screen's note says the same, but only once it's opened again,
+which a player may not do before the signing runs out (issue #188). It shows on the first launch that finds
+the refusal, then on each one in the last 2 days, never for a renewal that failed on a slow or offline
+network or Apple's side (`failed`), which the next launch retries. It's presented on the scene as the
+Battle.net sign-in's screen is (`splogin.m`), so a launch that named a game starts UIKit for it early on
+visionOS. Without a token and with no sign-in on the
 device (a Mac companion's install), nothing is renewed and the companion re-signs as before.
 
 **Renew Signing Now** (Settings > Signing, shown when there's a token Apple still takes) is the same renewal
@@ -141,9 +173,10 @@ only leaves a block (`sp_profiles_renew_ask`) that the start screen's wait picks
 (`sp_profiles_renew_asked`, `spstart.m`). With the start screen and the sheet up no other screen can be
 presented, so nothing waits on the person: the VPN is checked first, before Apple is asked
 (`sp_vpn_check`), and its being off, or a headset not yet paired, is what Settings says. The sheet can't be
-closed until it ends. A failure with more than 3 days left isn't written to `Library/sprenew.txt`, since the
-next launch wouldn't retry it; a refused token is, so Settings offers the sign-in. Apple can give back the
-profiles it already made, and Settings says when the date didn't change.
+closed until it ends. A failure with more than 5 days left isn't written to `Library/sprenew.txt`, since the
+next launch wouldn't retry it, only to `Documents/sprenew.log`; a refused token is, so Settings offers the
+sign-in, and so is a certificate that's off the team, which hides the button, since no renewal helps then.
+Apple can give back the profiles it already made, and Settings says when the date didn't change.
 
 **The launcher's Apple sign-in** is the token's other source, opt-in: the Mac companion signs through
 Xcode, whose Apple session is in Xcode's own keychain group and bound to the Mac's anisette identity, so
@@ -156,7 +189,10 @@ from 1.6.1 or earlier has none and keeps claiming the identity it was made with,
 `<Mac15,7> <macOS;…>`: developer services still take that, but since about 2026-11-20 GrandSlam's login
 answers 503 to a `<macOS;…>` identity, so sign-ins now claim iloader 2.4.2's `<MacBookPro13,3> <Mac OS X;…>`. The login runs as a task in `spapple`; its 2FA callback parks until the next call
 (`login_answer`) brings the code, a text to one of Apple's trusted numbers, or the Apple devices, so the
-screen (`spapplescreen.swift`) can ask between calls. At the end `spapple` mints the `xcode.auth` token,
+screen (`spapplescreen.swift`) can ask between calls. While isideload waits out a busy GrandSlam (its
+502/503/504 retries, [the host tool](host-tool.md)'s), a call's reply is the `busy` step: the screen says
+"Apple's server is busy, retrying…", and `spapple.m` waits again with `login_wait`; a sign-in that still
+fails on one says it was Apple's server, not the password. At the end `spapple` mints the `xcode.auth` token,
 checks with `listTeams` that the Apple ID is on the team that signed the app (a token for another team
 renews nothing), and hands the token to `spapple.m`, which keeps it as a pushed one. The password is
 typed on the device and used once: it's held in `spapple` only for the sign-in (isideload signs in again

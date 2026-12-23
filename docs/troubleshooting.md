@@ -72,10 +72,10 @@ free teams the `extended-virtual-addressing` entitlement, so the companion leave
 
 - **The signature lasts 7 days.** After that the device won't open Slashplayed. Within two days of
   that, the main window warns and offers **Rebuild Now**, and **Play** signs the app again on its
-  own. Once a game has started on the device in its last 3 days, the device's start screen says so
+  own. Once a game has started on the device in its last 5 days, the device's start screen says so
   too, with the day it stops opening (nothing checks before a game starts). Rebuilding is about a minute on the Mac plus an install; the game files on the device stay.
   To skip the weekly rebuild, sign in to Apple on the device (Slashplayed's **Settings > Signing > Sign
-  In to Apple…**, optional): Slashplayed then renews its own signing when a game starts in its last 3
+  In to Apple…**, optional): Slashplayed then renews its own signing when a game starts in its last 5
   days, or at once with **Renew Signing Now** there, which needs your loopback VPN on. It's a second sign-in to your Apple ID through a third-party anisette server, so a secondary
   Apple ID on the team is safest. The password is used once and isn't kept; only an Apple token is, in
   the device's keychain, until **Forget Apple Token**.
@@ -130,9 +130,13 @@ copying on, every game file is copied again. Only change them on purpose.
 
 ### Loopback VPN
 
-This step never stops setup. It says which connected devices have LocalDevVPN, which Slashplayed turns
+This step never stops setup. With a paid team, Slashplayed's app has its own VPN and turns it on itself
+when a game starts, so the step only says to tap **Allow** the first time the device asks to add its
+VPN configuration. With a free team, it says which connected devices have LocalDevVPN, which Slashplayed turns
 on itself when a game starts. A device without it needs another loopback VPN, one that sends 10.7.0.1
-back to the device, on when a game starts (see the [README's requirements](../README.md#requirements)).
+back to the device, on when a game starts (see the [README's requirements](../README.md#requirements)),
+such as WireGuard, which the step names on the devices that have it
+([Using WireGuard](guide.md#using-wireguard)).
 Apple took LocalDevVPN off the App Store in December 2026; if you had it, redownload it from your App
 Store purchases. Only the device needs the VPN, never the Mac or PC.
 
@@ -429,22 +433,39 @@ startup, to prepare its code (see [The on-device JIT helper](internals/loading.m
 When it can't, Slashplayed shows why on the device instead of starting the game, and the companion
 shows the same message:
 
+- **"Turn on Slashplayed's VPN"**: a paid team's app, whose own VPN didn't come on by itself. The first
+  time, the device asks to add Slashplayed's VPN configuration: tap **Allow**, and enter the passcode if it
+  asks. If you tapped **Don't Allow**, Slashplayed doesn't ask again by itself: tap **Turn On
+  Slashplayed's VPN** when you want it, or **Use Another VPN** to use WireGuard or your own. If it didn't
+  connect, tap **Turn On Slashplayed's VPN** to try again. It shows up in **Settings > VPN** as
+  **Slashplayed**; deleting it there just means the device asks again next time.
+- **"Use Slashplayed's VPN?"**: a paid team's app found another VPN on. iOS runs one VPN at a time, so
+  **Use Slashplayed's VPN** turns that one off. **Keep Mine** keeps yours, and Slashplayed waits for it to
+  reach the device as a free team's app does (LocalDevVPN, WireGuard, or another loopback VPN); it
+  remembers that, and those screens offer **Use Slashplayed's VPN Instead** to switch back.
 - **"Turn on LocalDevVPN"**: it's off (it doesn't turn itself back on after a restart). Slashplayed
   opens LocalDevVPN to turn it on, which comes straight back to Slashplayed, and the game starts once
   it's on. If that didn't take, press **Turn On LocalDevVPN**, or turn it on in LocalDevVPN and come
   back: there's no need to close Slashplayed. While the device waits, the companion's step says the same.
 - **"Turn on your loopback VPN"**: the device has no loopback VPN on, and LocalDevVPN isn't installed.
-  Any VPN that sends 10.7.0.1 back to the device works (see the
+  Install WireGuard and tap **Add Slashplayed to WireGuard** ([Using WireGuard](guide.md#using-wireguard)),
+  or use any other VPN that sends 10.7.0.1 back to the device (see the
   [README's requirements](../README.md#requirements)): turn it on in its own app and come back, and the
   game starts by itself. Apple took LocalDevVPN off the App Store in December 2026; if you had it, it's
   still in your App Store purchases (App Store > your account > Purchased) to redownload. The Mac or PC
   needs no VPN.
+- **"Turn on WireGuard"**: the device has Slashplayed's WireGuard tunnel, and it's off. Slashplayed
+  can't turn WireGuard on: turn the **Slashplayed** tunnel on in WireGuard, in Settings > VPN, from
+  Control Center, or with a Shortcuts **Set VPN** action, and come back. If the tunnel is gone from
+  WireGuard, tap **Add to WireGuard Again**. If it's on and the screen stays, turn it off and
+  on again in WireGuard, then **Retry Launch**.
 - **"Connect to Wi-Fi"**: the VPN is on, but the device's developer services don't answer through
   it. That's cellular data: they answer through a loopback VPN only on Wi-Fi (an Apple limit no VPN app
   can get around), and turning it off and on doesn't help. Join a Wi-Fi network, or turn on **Airplane
   Mode** for now: the game needs the VPN for only a second or two at the start, and Slashplayed then says
   when to turn it off (next). Either way the game starts by itself, with no need to close Slashplayed or
-  restart the device.
+  restart the device. With WireGuard, only Wi-Fi works: WireGuard pauses its tunnel with no network, so in Airplane Mode
+  this screen shows even though Settings says WireGuard is Connected.
 - **"Waiting for the Internet"**: the game is ready to load, but the device isn't online, and the game
   signs in to Battle.net as it starts. Turn Airplane Mode off (or cellular data back on), or join a Wi-Fi
   network: the game starts by itself once the device is online. **Start Anyway** starts it without
@@ -751,8 +772,9 @@ disconnected, exit to the login screen and log in again, or close Slashplayed an
 `~/Library/Logs/Slashplayed/diagnostics/Slashplayed-Diagnostics-<time>.zip` with:
 
 - the companion's logs and the window's steps,
-- the device's `spconsole.log` files and any crash or jetsam reports (if the device is reachable; if
-  not, wake or connect it and export again),
+- the device's `spconsole.log` files, its signing renewal's record (`sprenew.txt` and `sprenew.log`),
+  and any crash or jetsam reports (if the device is reachable; if not, wake or connect it and export
+  again),
 - a triage summary and versions (companion, macOS, device OS and model, flavor, game build, Xcode).
 
 Any Battle.net value is blanked before it's written, the launch credential export is never

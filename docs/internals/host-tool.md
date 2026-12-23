@@ -30,7 +30,15 @@ device can't renew its own profiles:
 3. **The Apple ID** (`src/account.rs`), through the vendored isideload: GSA over SRP, 2FA, anisette from
    `mac-ani.jkcoxson.com` by default (`--anisette`, or the window's **Anisette server**, for another),
    claiming iloader 2.4.2's fixed client identity (`<MacBookPro13,3> <Mac OS X;…>`; GrandSlam's login has
-   answered 503 to a `<macOS;…>` one since about 2026-11-20) unless `--server-client-info`. The password
+   answered 503 to a `<macOS;…>` one since about 2026-11-20) unless `--server-client-info`. GrandSlam
+   also answers 502, 503, or 504 now and then (issue #188), so the vendored isideload resends what's safe
+   to (SRP init, apptokens, startMachineProvisioning), starts the rest over (a busy SRP "complete" from
+   init, at most 2 runs before a 2FA code, since a wrong password's could count toward a lock, and 3 after
+   it; a busy provisioning from its start, at most 3), never replays the 2FA or developer-services
+   requests, and waits 0.4 s doubling to 4 s with jitter (or Retry-After; 2 to 4 s before each login
+   restart, for a short burst of 503s to pass), at most 60 s in all; the run
+   says "Apple's server is busy, retrying…" once while it waits, and a sign-in that still fails says it was
+   Apple's server, not the password (VENDORED.md). The password
    is typed, used for the one login, and zeroed. The whole login lives in memory and ends with the
    process, so each run asks again. No tracing subscriber is installed, and `DEBUG_SENSITIVE` is cleared
    at start.
@@ -42,9 +50,16 @@ device can't renew its own profiles:
    - Capabilities are set in one v1 PATCH: increased-memory-limit, plus extended-virtual-addressing,
      which Apple refuses a free team: a free team gets 403, a paid one a 2xx. Any other status stops the
      run, rather than signing a paid team's app as a free one's.
+   - On a paid team, whose kit has Slashplayed's own loopback VPN (`PlugIns/SPTunnel.appex`), the App ID
+     `<bundle id>.tunnel` is found or made, and Network Extensions (`NETWORK_EXTENSIONS`) is turned on for
+     it and for the app, in a PATCH each (the app's sends its memory capabilities with it). Apple refusing
+     the App ID or the capability (403) isn't the run's end: the app is then signed without the tunnel and
+     doesn't claim it, as a free team's is, and needs another loopback VPN. Any other answer to the PATCH
+     (a 5xx, 401, 429) stops the run, as the memory capabilities' does, rather than ship the app without its
+     VPN. Untested against Apple so far; Xcode does the same on the Mac.
    - The certificate is one whose public key is this computer's.
-   - Both profiles are downloaded and checked: application-identifier, the device, our certificate, and
-     the entitlements.
+   - The profiles (the app's, the helper's, and with the tunnel the tunnel's) are downloaded and checked:
+     application-identifier, the device, our certificate, and the entitlements.
    - Free or paid is the profile's call (`IsFreeProvisioningProfile`, or a 7-day life): listTeams has no
      flag for it.
 5. **Signing** (`src/sign.rs`, `zsign/`): zsign, compiled in by the spzsign crate (`zsign/build.rs`) from
@@ -52,7 +67,8 @@ device can't renew its own profiles:
    its own, at a fixed version, so a release's version bump doesn't rebuild OpenSSL.
    - Each bundle is signed with its own profile and the entitlements the Mac signs it with: the kit's
      templates, less `Signing.freeTeamDropped` on a free team. A profile's own entitlements carry more
-     (keychain-access-groups).
+     (keychain-access-groups). Without the tunnel's profile, the tunnel comes out of the app before
+     signing (`kit::remove_tunnel`): zsign would sign it with the app's profile, and the device refuse it.
    - The key, certificate, and profiles go to zsign in memory (`zsign.patch`'s `InitData`).
 6. **Install** over USB: an IPA built from the signed folder, with the Unix modes set by the tool so a
    Windows build is the same, through installation_proxy. That updates in place and keeps the container.
