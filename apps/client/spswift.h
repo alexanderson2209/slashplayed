@@ -36,8 +36,11 @@ NSDate *_Nullable sp_profile_expiry(void);
 BOOL sp_apple_token_present(void);
 NSString *sp_apple_token_forget(void);
 // spapple.m. Whether the start screen's note offers the Apple sign-in (the last renewal had no token it could
-// use), and the sign-in's screen, to present full screen: `done` gets whether a token was kept, once it's gone.
+// use), whether the last renewal found the app's certificate no longer on the team (only the companion signs it
+// again then), and the sign-in's screen, to present full screen: `done` gets whether a token was kept, once
+// it's gone.
 BOOL sp_profiles_need_signin(void);
+BOOL sp_profiles_certificate_gone(void);
 UIViewController *sp_apple_signin(void (^done)(BOOL signedIn));
 
 // spaddons.m (spaddons.h says more): Settings' Addons pages. Each game's rows and the catalog's addons for it
@@ -51,6 +54,9 @@ void sp_addons_refresh(NSString *flavor, void (^done)(NSString *_Nullable proble
 void sp_addons_run(NSString *flavor, NSString *action, NSString *argument, void (^done)(NSString *_Nullable problem));
 BOOL sp_addons_auto(void);
 void sp_addons_set_auto(BOOL on);
+
+// spvpn.m: the tunnel interfaces of the VPNs connected now (the Settings drill `vpn-choice` logs them).
+NSArray<NSString *> *sp_vpn_others(void);
 
 // spjit.m: "iPad", "iPhone", or "Vision Pro"; and the relaunch to the start screen (Settings' `relaunch` drill
 // runs it as a game's Exit Game does), which hands it to the JIT helper and returns: the caller then exits.

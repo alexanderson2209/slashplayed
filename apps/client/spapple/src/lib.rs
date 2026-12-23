@@ -4,8 +4,10 @@
 //
 // Requests ("op"):
 //   "profiles": with the Apple token the device keeps ("token": what spapple.m stores), downloads the
-//     team provisioning profiles of the App IDs "app" and "helper" on team "team". The reply's "app" and
-//     "helper" are the profile files (base64), and "remade" lists the App IDs that had lapsed and were made
+//     team provisioning profiles of the App IDs "app" and "helper" on team "team", and "tunnel" when it's given
+//     (a paid team's app carries its own loopback VPN, App ID <app>.tunnel). The reply's "app", "helper", and
+//     "tunnel" are the profile files (base64; without "tunnel", "tunnel_problem" says why: it never fails the
+//     others), and "remade" lists the App IDs that had lapsed and were made
 //     again first (a free team's last 7 days). Its "anisette_state" is set when the anisette server
 //     re-provisioned this device's machine identity, for the caller to store with the token, in a failed
 //     reply too: the server moved on from the old identity before the step that failed.
@@ -17,6 +19,8 @@
 //     "answer": "code" (with "code"), "sms" (with that number's "id"), "devices", or "resend", and replies the
 //     same way. When it's done, "step" is "done" and "token" is what the device keeps (Token's fields), after
 //     checking the Apple ID is on the team, without which the token renews nothing ("problem": "team").
+//     While isideload waits out a busy GrandSlam (it answers 502/503/504 now and then: issue #188), a reply's
+//     "step" is "busy", and "login_wait" waits for the next step without answering anything.
 //     "login_cancel" ends a sign-in that's waiting. One sign-in at a time: a new "login" ends the last.
 // Every reply has "ok"; a failed one has "error" (for the log and the person) and, when Apple answered with
 // one, "code": its developer-services or GrandSlam error number, and "message": Apple's own words for it,
@@ -46,7 +50,10 @@ use isideload::{
         AnisetteClientInfo,
         remote_v3::{ANISETTE_STATE_KEY, RemoteV3AnisetteProvider},
     },
-    auth::apple_account::{AppToken, AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse},
+    auth::{
+        apple_account::{AppToken, AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse},
+        grandslam::BusyCallback,
+    },
     dev::{
         app_ids::AppIdsApi, developer_session::DeveloperSession, teams::TeamsApi,
     },
@@ -90,6 +97,9 @@ struct ProfilesRequest {
     team: String,
     app: String,
     helper: String,
+    /// The loopback tunnel's App ID, when the app has the tunnel (a paid team's, so it never lapses).
+    #[serde(default)]
+    tunnel: Option<String>,
 }
 
 /// The client identity a sign-in claims, iloader 2.4.2's, as the companion's (apps/companion-rs/src/account.rs):
@@ -265,12 +275,25 @@ async fn fetch(req: &ProfilesRequest, storage: &MemoryStorage) -> Result<Value, 
     let b64 = base64::engine::general_purpose::STANDARD;
     let app = session.download_team_provisioning_profile(&team, &app_id, None).await?;
     let helper = session.download_team_provisioning_profile(&team, &helper_id, None).await?;
-    Ok(json!({
+    let mut reply = json!({
         "ok": true,
         "app": b64.encode(app.encoded_profile.as_ref()),
         "helper": b64.encode(helper.encoded_profile.as_ref()),
         "remade": missing,
-    }))
+    });
+    // Best effort, never failing the others: the app and its helper open without it (the device then needs
+    // another loopback VPN once its profile runs out). Not made when it's missing, as a paid team's App IDs don't
+    // lapse and one that's gone was deleted on purpose. "tunnel_problem" says why there's none.
+    if let Some(tunnel) = &req.tunnel {
+        match ids.app_ids.iter().find(|a| &a.identifier == tunnel).cloned() {
+            None => reply["tunnel_problem"] = json!(format!("the team has no App ID {tunnel}")),
+            Some(tunnel_id) => match session.download_team_provisioning_profile(&team, &tunnel_id, None).await {
+                Ok(profile) => reply["tunnel"] = json!(b64.encode(profile.encoded_profile.as_ref())),
+                Err(e) => reply["tunnel_problem"] = error_reply(&e)["error"].clone(),
+            },
+        }
+    }
+    Ok(reply)
 }
 
 // ---- The launcher's Apple sign-in ("login", "login_answer", "login_cancel")
@@ -305,9 +328,11 @@ impl Drop for AnswerRequest {
     }
 }
 
-/// What a sign-in under way tells the waiting call: Apple wants a code, or it's over (its reply).
+/// What a sign-in under way tells the waiting call: Apple wants a code, GrandSlam is busy and isideload is
+/// waiting to try again (issue #188), or it's over (its reply).
 enum Event {
     Prompt(TwoFactorCallbackParams),
+    Busy,
     Done(Value),
 }
 
@@ -335,7 +360,7 @@ fn waiting() -> std::sync::MutexGuard<'static, Option<Login>> {
 /// The sign-in itself, as slashplayed-companion's (apps/companion-rs/src/account.rs) with its client identity
 /// and anisette server, then the token the device keeps. The password is taken out of the request and zeroed
 /// as soon as the login returns.
-async fn login<C>(mut req: LoginRequest, two_factor: C) -> Result<Value, Report>
+async fn login<C>(mut req: LoginRequest, two_factor: C, on_busy: BusyCallback) -> Result<Value, Report>
 where
     C: isideload::util::callbacks::TwoFactorCallback,
 {
@@ -344,6 +369,7 @@ where
     let provider = RemoteV3AnisetteProvider::new(&req.anisette_url, Box::new(storage.clone()), "0".into())?
         .set_client_info_override(Some(identity.clone()));
     let mut account = AppleAccount::builder(&req.email).anisette_provider(provider).build().await?;
+    account.grandslam_client.set_on_busy(Some(on_busy));
     let password = Zeroizing::new(std::mem::take(&mut req.password));
     let result = account.login(&password, two_factor).await;
     drop(password);
@@ -406,7 +432,11 @@ async fn login_task(
             answers.lock().await.recv().await.ok_or_else(|| report!("the sign-in was closed"))
         }
     };
-    let reply = login(req, two_factor).await.unwrap_or_else(|e| error_reply(&e));
+    let busy = events.clone();
+    let on_busy: BusyCallback = Arc::new(move |_| {
+        let _ = busy.send(Event::Busy);
+    });
+    let reply = login(req, two_factor, on_busy).await.unwrap_or_else(|e| error_reply(&e));
     let _ = events.send(Event::Done(reply));
 }
 
@@ -418,6 +448,11 @@ fn login_wait(mut login: Login) -> Result<Value, Report> {
         Err(_) => Err(report!("Apple didn't answer within 2 minutes")),
         Ok(None) => Err(report!("the sign-in ended")),
         Ok(Some(Event::Done(reply))) => Ok(reply),
+        // The screen says so, then waits again with "login_wait".
+        Ok(Some(Event::Busy)) => {
+            *waiting() = Some(login);
+            Ok(json!({ "ok": true, "step": "busy" }))
+        }
         Ok(Some(Event::Prompt(p))) => {
             *waiting() = Some(login);
             // Apple's trusted numbers come masked; the screen shows them only to the person signing in.
@@ -499,6 +534,17 @@ fn call(request: &[u8]) -> Value {
             Err(_) => Err(report!("a login answer without its fields")),
             Ok(req) => login_answer(req),
         },
+        // Taken out first: a temporary in a match's scrutinee lives until the match ends, so `match
+        // waiting().take()` held the lock through login_wait, whose next "busy" or code prompt locks it again
+        // and never returns (the screen stayed on "busy, retrying…": 1.13.1, issue #188). login_start and
+        // login_answer let go of it the same way.
+        Some("login_wait") => {
+            let login = waiting().take();
+            match login {
+                None => Err(report!("no sign-in is waiting")),
+                Some(login) => login_wait(login),
+            }
+        }
         Some("login_cancel") => {
             drop(waiting().take());
             Ok(json!({ "ok": true }))
@@ -554,4 +600,36 @@ pub extern "C" fn spapple_free(reply: *mut c_char) {
     let s = unsafe { CString::from_raw(reply) };
     let mut bytes = s.into_bytes();
     bytes.zeroize();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The "login_wait" op returns whatever the sign-in's next word is, never holding the sign-in's lock
+    /// while it waits: a second "busy" or a code prompt used to lock it again from inside the wait and hang
+    /// there (1.13.1, issue #188). One test, since both cases share the one global sign-in (LOGIN).
+    #[test]
+    fn login_wait_returns_on_each_next_word() {
+        for (next, step) in [(Event::Busy, "busy"), (Event::Done(json!({ "ok": true, "step": "done" })), "done")] {
+            // A sign-in whose task already sent `next`, then parked: its channels stay open, so the wait sees
+            // that word and nothing else.
+            let (events_tx, events) = mpsc::unbounded_channel();
+            events_tx.send(next).ok().unwrap();
+            let (answers, answers_rx) = mpsc::unbounded_channel();
+            let task = runtime().spawn(async move {
+                let _keep = (events_tx, answers_rx);
+                std::future::pending::<()>().await
+            });
+            *waiting() = Some(Login { events, answers, task });
+            // On a thread of its own, so a hang fails the test instead of stopping it.
+            let (done, reply) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = done.send(call(br#"{"op":"login_wait"}"#));
+            });
+            let reply = reply.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("login_wait hung after {step}"));
+            assert_eq!(reply["step"], step, "{reply}");
+            drop(waiting().take());
+        }
+    }
 }

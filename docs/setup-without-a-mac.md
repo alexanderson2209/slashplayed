@@ -38,15 +38,17 @@ You install the games on the device itself: open Slashplayed and tap one.
     package it).
 - **An Apple ID.**
   - **A free one works.** Its signing lasts 7 days, and Slashplayed renews it on the device itself when
-    you play in the last 3 days before it runs out. A paid Apple Developer Program membership signs it
+    you play in the last 5 days before it runs out. A paid Apple Developer Program membership signs it
     for a year.
   - **Use a secondary Apple ID for a free team.** The companion signs in the way sideloading tools do,
     which Apple doesn't officially support.
 - A **loopback VPN on the device**, on when a game starts, and a **Battle.net account** with an active
   World of Warcraft subscription, as for the Mac way (see the
   [README's requirements](../README.md#requirements)). Only the device needs the VPN: nothing on your PC
-  or Linux computer does. If you had LocalDevVPN, which Apple took off the App Store in December 2026,
-  redownload it from your App Store purchases.
+  or Linux computer does. With a paid team, the app has its own VPN, which it turns on itself (tap
+  **Allow** the first time the device asks), so there's nothing to install. With a free one: if you had LocalDevVPN, which Apple took off the App Store in December 2026,
+  redownload it from your App Store purchases; otherwise install WireGuard
+  ([Using WireGuard](guide.md#using-wireguard)), which Slashplayed sets up on the device itself.
 
 ## Running it
 
@@ -160,10 +162,10 @@ companion keeps for an Apple ID (see [What it keeps](#what-it-keeps)).
 
 ### Keeping it signed
 
-Slashplayed keeps its own signing up to date: when a game starts in the last 3 days before it runs out,
+Slashplayed keeps its own signing up to date: when a game starts in the last 5 days before it runs out,
 the app gets new signing profiles from Apple, over the internet, with the token the companion gave it. If
 it can't, the start screen says so from then on, and on which day the app stops opening (only once a game
-has started in those 3 days: nothing checks before then). Then run the companion again, the same way,
+has started in those 5 days: nothing checks before then). Then run the companion again, the same way,
 before that day, or tap **Sign In to Apple…** under that note and sign in on the device itself (optional:
 a second sign-in to your Apple ID through the same kind of anisette server as the companion's). Your
 games and settings stay.
@@ -245,9 +247,12 @@ window's **Forget this computer's signing key…** does, and `slashplayed-cli --
 - **The sign-in fails with -80045 or "This action cannot be completed at this time":** the anisette
   server was refused. Try again later, or another server: in the window's **Anisette server**, or with
   slashplayed-cli's `--anisette`.
-- **The sign-in fails with "503 Service Temporarily Unavailable" from grandslam:** that's Apple's
-  sign-in server, not the anisette server, so changing servers doesn't help. Since November 20, 2026,
-  Apple refuses the sign-in versions 1.6.1 and earlier make. Update Slashplayed.
+- **The sign-in fails with "503 Service Temporarily Unavailable" from grandslam, or says Apple's sign-in
+  server answered 502, 503, or 504:** that's Apple's sign-in server, not the anisette server or your
+  password, so changing servers doesn't help. It's often busy for a while. Slashplayed tries again by
+  itself a few times, which takes a minute at most and can be only a few seconds, so wait a few minutes
+  and try again. Since November 20, 2026, Apple also refuses the sign-in versions 1.6.1 and earlier make:
+  update Slashplayed.
 - **The Developer Mode switch isn't in Settings > Privacy & Security:** it shows once a development app
   is on the device. Let the companion install Slashplayed, open Slashplayed once (iOS refuses, saying
   Developer Mode is required), and restart the device: the switch is there after the restart. Details (or
@@ -267,7 +272,7 @@ window's **Forget this computer's signing key…** does, and `slashplayed-cli --
   token the companion gave the device, or slashplayed-cli ran with `--server-client-info`, which gives
   none. Run the companion again before the day it names, or tap **Sign In to Apple…** under the note.
 - **The app won't open:** its signing ran out. On a free Apple ID that's 7 days after the last renewal or
-  run, when no game was started in the last 3 of them. Run the companion again.
+  run, when no game was started in the last 5 of them. Run the companion again.
 
 Something else? [Open an issue](https://github.com/paulstraw/slashplayed/issues/new/choose) with your
 system (Windows or Linux, and which), your device and its iOS or iPadOS version, whether the Apple ID is

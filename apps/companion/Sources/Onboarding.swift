@@ -58,6 +58,8 @@ final class Onboarding {
     /// Whether each connected device has LocalDevVPN (missing: not asked yet, or not connected), which the
     /// helper step reports but doesn't require.
     private(set) var localDevVPN: [String: Bool] = [:]
+    /// The same for WireGuard, which the device app hands its own tunnel (Device.wireGuard).
+    private(set) var wireGuard: [String: Bool] = [:]
     /// Each device's free space, as its Settings counts it, once known (Device.freeSpaceNow).
     private(set) var freeSpace: [String: FreeSpace] = [:]
     /// Each usable device's install (ClientBuild.installNeed, the device asked when reachable), as of the
@@ -325,7 +327,8 @@ final class Onboarding {
     }
 
     /// The loopback VPN each device needs when a game starts: without one the JIT helper can't prepare the
-    /// game (apps/client/spjit.m). Any VPN that sends 10.7.0.1 back to the device works, and nothing on the
+    /// game (apps/client/spjit.m). A paid team's app has its own, which it turns on itself. Otherwise any VPN
+    /// that sends 10.7.0.1 back to the device works, and nothing on the
     /// Mac can tell another one from an unrelated VPN, so the step always passes (issue #171: Apple took
     /// LocalDevVPN off the App Store, and requiring it stopped new users here). It says which connected
     /// devices have LocalDevVPN, the one Slashplayed turns on itself, and for the rest what else works. The
@@ -335,11 +338,17 @@ final class Onboarding {
         if devices.isEmpty { _ = await checkDevices() }
         let usable = devices.filter { $0.supported && $0.developerMode != false }
         guard !usable.isEmpty else { return .problem("No device to set up", "Go back to the device step.") }
+        // A paid team's app carries its own loopback VPN (Signing.hasTunnel), whatever else the devices have.
+        if teams.first(where: { $0.id == pipeline.teamID })?.isFree == false { return .ownVPN }
         for d in usable where d.reachable {
             if let has = await d.device.hasApp(Device.localDevVPN) { localDevVPN[d.id] = has }
+            if localDevVPN[d.id] != true, let has = await d.device.hasApp(Device.wireGuard) { wireGuard[d.id] = has }
         }
-        return .vpn(found: usable.filter { localDevVPN[$0.id] == true }.map(\.device.name),
-                              without: usable.filter { localDevVPN[$0.id] != true }.map(\.device.name))
+        // LocalDevVPN first: Slashplayed turns it on itself.
+        let found = usable.filter { localDevVPN[$0.id] == true }
+        let wg = usable.filter { localDevVPN[$0.id] != true && wireGuard[$0.id] == true }
+        return .vpn(found: found.map(\.device.name), wireGuard: wg.map(\.device.name),
+                    without: usable.filter { localDevVPN[$0.id] != true && wireGuard[$0.id] != true }.map(\.device.name))
     }
 
 

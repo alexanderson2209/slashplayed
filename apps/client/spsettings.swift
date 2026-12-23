@@ -94,6 +94,7 @@ struct Snapshot {
     var saved = false
     var appleToken = false  // spapple.m's: the token the app renews its own profiles with
     var needsSignIn = false  // spapple.m's: the last renewal had no token it could use
+    var certificateGone = false  // spapple.m's: the last renewal found the app's certificate off the team
     var signedUntil: Date?  // when the app stops opening, unless it's renewed (sp_profile_expiry)
     var scale = 0
     var chordRightFinger = false
@@ -134,6 +135,7 @@ final class Settings: ObservableObject {
         if !s.saved { email = nil }
         s.appleToken = sp_apple_token_present()
         s.needsSignIn = sp_profiles_need_signin()
+        s.certificateGone = sp_profiles_certificate_gone()
         s.signedUntil = sp_profile_expiry()
         let scale = UserDefaults.standard.integer(forKey: scaleKey)
         s.scale = scale == 1 || scale == 2 ? scale : 0
@@ -229,12 +231,13 @@ final class Settings: ObservableObject {
     // The drill's states: `settings` (the sheet as it opens), `signing`, `display`, `games`, and `about`
     // (scrolled to that section, or the first game's), `sign-in` (Sign In…'s screen), `sign-in-launch`
     // (the sign-in screen as a launch with no saved sign-in shows it, full screen; it saves nothing),
-    // `vpn`, `vpn-other`, `vpn-refused`, `pair`, and `pair-code` (the VPN wait's, with LocalDevVPN installed, as
-    // without it, and on cellular data, and the pairing screen's, the last asking for the code; they do nothing), `acknowledgements` (its
+    // `vpn`, `vpn-other`, `vpn-refused`, `vpn-wireguard`, `vpn-wireguard-refused`, `vpn-own`, `vpn-own-refused`, `vpn-choice`, `pair`,
+    // and `pair-code` (the VPN wait's, with LocalDevVPN installed, as without it, and on cellular data, then as a
+    // device with its WireGuard tunnel has them, then a paid team's app with its own VPN, off, refused, and asking with another VPN on, and the pairing screen's, the last asking for the code; they do nothing but the share), `acknowledgements` (its
     // page), `license-<file>` (one license's text, e.g. license-rust-std), and `alert-forget-signin`,
     // `apple-sign-in` (Sign In to Apple…'s screen: a real sign-in, as a tap's is), `apple-sign-in-code`,
-    // `apple-sign-in-texts`, and `apple-sign-in-done` (its 2FA step, by device and by text with made-up
-    // numbers, and its end; they sign nothing in), `alert-forget-apple-token`, and `alert-reset` (the
+    // `apple-sign-in-texts`, `apple-sign-in-busy`, and `apple-sign-in-done` (its 2FA step, by device and by
+    // text with made-up numbers, its wait for a busy Apple, and its end; they sign nothing in), `alert-forget-apple-token`, and `alert-reset` (the
     // confirmations, the last for the first game, shown
     // whatever's saved, so they can be screenshotted without a credential; Cancel is what a drill expects to
     // be tapped, if anything). `reset-<flavor>` is Reset's Reset tapped: it resets that game's settings with
@@ -250,6 +253,23 @@ final class Settings: ObservableObject {
     private func presentDrill(_ screen: UIViewController) {
         screen.modalPresentationStyle = .fullScreen
         host?.present(screen, animated: false)
+    }
+
+    // The VPN wait without LocalDevVPN, whatever this device has: before WireGuard's tunnel was handed over or
+    // after, and refused, through WireGuard or another VPN. Its share button is a real share, as a tap's is.
+    private func ownDrill(_ mode: Int, refused: Bool) {
+        let screen = vpnScreen(sp_device_noun() as NSString, false, true, {}, {}, {})
+        vpnMode(screen, mode)
+        vpnRefused(screen, refused)
+        presentDrill(screen)
+    }
+
+    private func vpnDrill(setUp: Bool, on: Bool, refused: Bool) {
+        let screen = vpnScreen(sp_device_noun() as NSString, false, false, {}, {}, {})
+        (screen as? LauncherHost)?.vpn?.wireguardSetUp = setUp
+        vpnWireGuard(screen, on)
+        vpnRefused(screen, refused)
+        presentDrill(screen)
     }
 
     // The Apple sign-in's screen in one of its steps, with blocks that do nothing.
@@ -271,13 +291,19 @@ final class Settings: ObservableObject {
             "about": { self.scrollTo?("about") },
             "sign-in": { self.signIn() },
             "sign-in-launch": { self.presentDrill(signInScreen(sp_device_noun() as NSString, { _, _ in "A drill: nothing was saved." }, nil)) },
-            "vpn": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, true, {})) },
-            "vpn-other": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, false, {})) },
-            "vpn-refused": {
-                let screen = vpnScreen(sp_device_noun() as NSString, false, {})
-                vpnRefused(screen, true)
-                self.presentDrill(screen)
+            "vpn": { self.presentDrill(vpnScreen(sp_device_noun() as NSString, true, false, {}, {}, {})) },
+            // Slashplayed's own VPN (a paid team's app): off, refused, and the choice with another VPN on, whose
+            // drill also logs the VPNs it sees on now (sp_vpn_others), to try that check. Buttons do nothing here.
+            "vpn-own": { self.ownDrill(1, refused: false) },
+            "vpn-own-refused": { self.ownDrill(1, refused: true) },
+            "vpn-choice": {
+                say("vpn drill: other VPNs on: " + (sp_vpn_others().isEmpty ? "none" : sp_vpn_others().joined(separator: ", ")))
+                self.ownDrill(2, refused: false)
             },
+            "vpn-other": { self.vpnDrill(setUp: false, on: false, refused: false) },
+            "vpn-refused": { self.vpnDrill(setUp: false, on: false, refused: true) },
+            "vpn-wireguard": { self.vpnDrill(setUp: true, on: false, refused: false) },
+            "vpn-wireguard-refused": { self.vpnDrill(setUp: true, on: true, refused: true) },
             "pair": { self.presentDrill(pairScreen({ _ in "A drill: nothing was sent." }, {})) },
             "pair-code": {
                 let screen = pairScreen({ _ in "A drill: nothing was sent." }, {})
@@ -291,6 +317,7 @@ final class Settings: ObservableObject {
                 self.appleDrill(["step": "code", "sms": true, "selected": 1, "retry": true,
                                  "numbers": [["id": 1, "number": "(•••) •••-••12"], ["id": 2, "number": "+44 ••••• ••••34"]]])
             },
+            "apple-sign-in-busy": { self.appleDrill(["step": "busy"]) },
             "apple-sign-in-done": { self.appleDrill(["step": "done"]) },
             "acknowledgements": { self.push([.acknowledgements]) },
             "alert-forget-signin": { self.confirmation = .forgetSignIn },
@@ -453,8 +480,10 @@ struct SettingsView: View {
         } header: {
             Text("Signing")
         } footer: {
-            Text(settings.now.appleToken && !settings.now.needsSignIn
-                 ? "Slashplayed renews its signing itself in the last 3 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
+            Text(settings.now.certificateGone
+                 ? "Slashplayed’s signing certificate is no longer on your Apple team (another computer or sideloading tool may have replaced it), so renewing can’t keep it opening. Run Slashplayed Companion again to sign it again."
+                 : settings.now.appleToken && !settings.now.needsSignIn
+                 ? "Slashplayed renews its signing itself in the last 5 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
                  : settings.now.appleToken
                  ? "Apple no longer takes this device’s Apple token. Sign in to Apple again, or run Slashplayed Companion before then, to keep Slashplayed opening."
                  : "Run Slashplayed Companion again before then to keep Slashplayed opening. Or sign in to Apple here, optionally, so Slashplayed renews its signing itself: a second sign-in to your Apple ID, through a third-party server.")
@@ -614,6 +643,16 @@ struct AcknowledgementsView: View {
                 ForEach(licenses, id: \.self) { NavigationLink($0.name, value: Page.license($0)) }
             } footer: {
                 Text("Slashplayed includes these open-source components and the Goodmountain typeface.")
+            }
+            // A credit, not a license: the tunnel (apps/client/tunnel) is written for Slashplayed on LocalDevVPN's
+            // technique, and none of its code is in the app. LocalDevVPN's license (the StosVPN License, the
+            // SideStore Team's) asks for its name and its holder's, so both are given.
+            Section {
+                Link("LocalDevVPN", destination: URL(string: "https://github.com/jkcoxson/LocalDevVPN")!)
+            } footer: {
+                Text("Slashplayed’s own VPN works the way LocalDevVPN, by the SideStore Team, does: it sends each packet "
+                     + "back to this device with its addresses swapped. Thanks to the SideStore Team for the technique. "
+                     + "LocalDevVPN is under the StosVPN License; none of its code is in Slashplayed, whose VPN is its own.")
             }
         }
         .listStyle(.insetGrouped)
