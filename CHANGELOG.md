@@ -13,7 +13,7 @@ All notable changes to Slashplayed are documented here. The format is based on
   follow on their own while the companion is open and the device is connected, and at Play. An addon you
   remove on the Mac is removed from the device too. Addons Slashplayed installed on the device stay its own.
 - Slashplayed's Settings has Renew Signing Now, under Signing: it renews the app's signing whenever you
-  like, instead of waiting for a game to start in the last 3 days. It needs the Apple token (Sign In to
+  like, instead of waiting for a game to start in the last 5 days. It needs the Apple token (Sign In to
   Apple…) and your loopback VPN on.
 - On an iPad or iPhone, you can put a joystick and Ctrl, Shift, Alt, and Space buttons over the game. The
   joystick is on to start with on an iPhone; turn the rest on or off, and change their size, in
@@ -26,6 +26,45 @@ All notable changes to Slashplayed are documented here. The format is based on
   equip an item, or open a portrait's menu), drag up or down on a list to scroll it, and pinch to zoom the
   camera or the map. They work once you're in the game, and you can turn them off with Gestures in
   Slashplayed's Settings, under Touch.
+
+
+## [1.14.0] - 2026-12-23
+
+**If you use a free Apple ID, sign in to Apple again on your device after updating**, so Slashplayed can
+keep renewing its signing. Apple has stopped accepting some of the Apple sign-ins Slashplayed saved, and
+when that happens the app stops opening once its signing runs out. Tap the gear on the start screen, then
+**Sign In to Apple…** under Signing. If that button isn't there, tap **Forget Apple Token** first, or run
+Slashplayed Companion again instead.
+
+### Added
+
+- Slashplayed keeps a record of each signing renewal in its folder in the Files app (`sprenew.log`), so you
+  can attach it to a bug report even when the app won't open.
+
+### Changed
+
+- Slashplayed now renews its own signing when a game starts in the last 5 days before it runs out, not the
+  last 3, so a free Apple ID gets more chances to renew before the app stops opening.
+  ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+
+### Fixed
+
+- When Apple no longer accepts the Apple sign-in Slashplayed saved on your device, Slashplayed now says so
+  before the game starts, with the day it stops opening, **Sign In to Apple…**, and **Play Anyway**. Before,
+  the game started and the warning only showed on the start screen afterwards, so the app could stop opening
+  without you seeing it. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- **Sign In to Apple…** on the device no longer stays on "Apple's server is busy, retrying…" forever when
+  Apple's sign-in server is busy more than once, or asks for a code after being busy. It goes on to the code
+  or the result. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- The start screen's signing warning (such as **Sign In to Apple…** after Apple stopped taking the device's
+  token) no longer disappears on the next game start while the problem is still there. It goes once a
+  renewal works, you sign in to Apple, or you run the companion again.
+- When Apple renews Slashplayed's signing but the app's signing certificate is no longer on your Apple team
+  (another computer or sideloading tool replaced it), the start screen and Settings now say so and tell you
+  to run Slashplayed Companion again. Before, Slashplayed reported the renewal as fine and then stopped
+  opening with "no longer available". A renewal that doesn't push the date back is no longer reported as
+  fine either. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- Pull Device Logs and Export Diagnostics now include the last signing renewal's result.
 
 ## [1.13.1] - 2026-12-21
 

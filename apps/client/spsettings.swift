@@ -127,6 +127,7 @@ struct Snapshot {
     var saved = false
     var appleToken = false  // spapple.m's: the token the app renews its own profiles with
     var needsSignIn = false  // spapple.m's: the last renewal had no token it could use
+    var certificateGone = false  // spapple.m's: the last renewal found the app's certificate off the team
     var signedUntil: Date?  // when the app stops opening, unless it's renewed (sp_profile_expiry)
     var scale = 0
     var chordRightFinger = false
@@ -173,6 +174,7 @@ final class Settings: ObservableObject {
         if !s.saved { email = nil }
         s.appleToken = sp_apple_token_present()
         s.needsSignIn = sp_profiles_need_signin()
+        s.certificateGone = sp_profiles_certificate_gone()
         s.signedUntil = sp_profile_expiry()
         let scale = UserDefaults.standard.integer(forKey: scaleKey)
         s.scale = scale == 1 || scale == 2 ? scale : 0
@@ -527,7 +529,7 @@ struct SettingsView: View {
     // Signing: until when the app opens, and the Apple token it renews that with (spapple.m), which
     // slashplayed-companion pushes or the launcher's own sign-in makes: Sign In to Apple… when there's none
     // (or Apple stopped taking it), opt-in, its screen saying what it is; Renew Signing Now when there's one that
-    // works, so nobody has to wait for the last 3 days. The token's forget acts at the tap, after an alert
+    // works, so nobody has to wait for the last 5 days, and none when the app's certificate is off the team, which no renewal fixes. The token's forget acts at the tap, after an alert
     // whose default is Cancel.
     private var signing: some View {
         Section {
@@ -538,7 +540,7 @@ struct SettingsView: View {
             if !settings.now.appleToken || settings.now.needsSignIn {
                 Button("Sign In to Apple…") { settings.appleSignIn() }
             }
-            if settings.now.appleToken && !settings.now.needsSignIn {
+            if settings.now.appleToken && !settings.now.needsSignIn && !settings.now.certificateGone {
                 Button { settings.renewSigning() } label: {
                     HStack {
                         Text(settings.renewing ? "Renewing Signing…" : "Renew Signing Now")
@@ -560,8 +562,10 @@ struct SettingsView: View {
         } header: {
             Text("Signing")
         } footer: {
-            Text(settings.now.appleToken && !settings.now.needsSignIn
-                 ? "Slashplayed renews its signing itself in the last 3 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password. To renew it sooner, turn on your loopback VPN and tap Renew Signing Now."
+            Text(settings.now.certificateGone
+                 ? "Slashplayed’s signing certificate is no longer on your Apple team (another computer or sideloading tool may have replaced it), so renewing can’t keep it opening. Run Slashplayed Companion again to sign it again."
+                 : settings.now.appleToken && !settings.now.needsSignIn
+                 ? "Slashplayed renews its signing itself in the last 5 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password. To renew it sooner, turn on your loopback VPN and tap Renew Signing Now."
                  : settings.now.appleToken
                  ? "Apple no longer takes this device’s Apple token. Sign in to Apple again, or run Slashplayed Companion before then, to keep Slashplayed opening."
                  : "Run Slashplayed Companion again before then to keep Slashplayed opening. Or sign in to Apple here, optionally, so Slashplayed renews its signing itself: a second sign-in to your Apple ID, through a third-party server.")
