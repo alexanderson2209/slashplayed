@@ -94,6 +94,7 @@ struct Snapshot {
     var saved = false
     var appleToken = false  // spapple.m's: the token the app renews its own profiles with
     var needsSignIn = false  // spapple.m's: the last renewal had no token it could use
+    var certificateGone = false  // spapple.m's: the last renewal found the app's certificate off the team
     var signedUntil: Date?  // when the app stops opening, unless it's renewed (sp_profile_expiry)
     var scale = 0
     var chordRightFinger = false
@@ -134,6 +135,7 @@ final class Settings: ObservableObject {
         if !s.saved { email = nil }
         s.appleToken = sp_apple_token_present()
         s.needsSignIn = sp_profiles_need_signin()
+        s.certificateGone = sp_profiles_certificate_gone()
         s.signedUntil = sp_profile_expiry()
         let scale = UserDefaults.standard.integer(forKey: scaleKey)
         s.scale = scale == 1 || scale == 2 ? scale : 0
@@ -234,8 +236,8 @@ final class Settings: ObservableObject {
     // device with its WireGuard tunnel has them, then a paid team's app with its own VPN, off, refused, and asking with another VPN on, and the pairing screen's, the last asking for the code; they do nothing but the share), `acknowledgements` (its
     // page), `license-<file>` (one license's text, e.g. license-rust-std), and `alert-forget-signin`,
     // `apple-sign-in` (Sign In to Apple…'s screen: a real sign-in, as a tap's is), `apple-sign-in-code`,
-    // `apple-sign-in-texts`, and `apple-sign-in-done` (its 2FA step, by device and by text with made-up
-    // numbers, and its end; they sign nothing in), `alert-forget-apple-token`, and `alert-reset` (the
+    // `apple-sign-in-texts`, `apple-sign-in-busy`, and `apple-sign-in-done` (its 2FA step, by device and by
+    // text with made-up numbers, its wait for a busy Apple, and its end; they sign nothing in), `alert-forget-apple-token`, and `alert-reset` (the
     // confirmations, the last for the first game, shown
     // whatever's saved, so they can be screenshotted without a credential; Cancel is what a drill expects to
     // be tapped, if anything). `reset-<flavor>` is Reset's Reset tapped: it resets that game's settings with
@@ -315,6 +317,7 @@ final class Settings: ObservableObject {
                 self.appleDrill(["step": "code", "sms": true, "selected": 1, "retry": true,
                                  "numbers": [["id": 1, "number": "(•••) •••-••12"], ["id": 2, "number": "+44 ••••• ••••34"]]])
             },
+            "apple-sign-in-busy": { self.appleDrill(["step": "busy"]) },
             "apple-sign-in-done": { self.appleDrill(["step": "done"]) },
             "acknowledgements": { self.push([.acknowledgements]) },
             "alert-forget-signin": { self.confirmation = .forgetSignIn },
@@ -477,8 +480,10 @@ struct SettingsView: View {
         } header: {
             Text("Signing")
         } footer: {
-            Text(settings.now.appleToken && !settings.now.needsSignIn
-                 ? "Slashplayed renews its signing itself in the last 3 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
+            Text(settings.now.certificateGone
+                 ? "Slashplayed’s signing certificate is no longer on your Apple team (another computer or sideloading tool may have replaced it), so renewing can’t keep it opening. Run Slashplayed Companion again to sign it again."
+                 : settings.now.appleToken && !settings.now.needsSignIn
+                 ? "Slashplayed renews its signing itself in the last 5 days, when a game starts, with an Apple token kept on this device. It isn’t your Apple ID password."
                  : settings.now.appleToken
                  ? "Apple no longer takes this device’s Apple token. Sign in to Apple again, or run Slashplayed Companion before then, to keep Slashplayed opening."
                  : "Run Slashplayed Companion again before then to keep Slashplayed opening. Or sign in to Apple here, optionally, so Slashplayed renews its signing itself: a second sign-in to your Apple ID, through a third-party server.")
