@@ -13,7 +13,7 @@ All notable changes to Slashplayed are documented here. The format is based on
   follow on their own while the companion is open and the device is connected, and at Play. An addon you
   remove on the Mac is removed from the device too. Addons Slashplayed installed on the device stay its own.
 - Slashplayed's Settings has Renew Signing Now, under Signing: it renews the app's signing whenever you
-  like, instead of waiting for a game to start in the last 3 days. It needs the Apple token (Sign In to
+  like, instead of waiting for a game to start in the last 5 days. It needs the Apple token (Sign In to
   Apple…) and your loopback VPN on.
 - On an iPad or iPhone, you can put a joystick and Ctrl, Shift, Alt, and Space buttons over the game. The
   joystick is on to start with on an iPhone; turn the rest on or off, and change their size, in
@@ -22,6 +22,75 @@ All notable changes to Slashplayed are documented here. The format is based on
   thumb, a bar for potions, food, and macros, and buttons to interact, jump, and pick a target. Turn it on in
   AddOns on the character screen. It starts with what's on your action bars; type `/sptouch` in the game to
   change and arrange it.
+
+## [1.14.0] - 2026-12-23
+
+**If you use a free Apple ID, sign in to Apple again on your device after updating**, so Slashplayed can
+keep renewing its signing. Apple has stopped accepting some of the Apple sign-ins Slashplayed saved, and
+when that happens the app stops opening once its signing runs out. Tap the gear on the start screen, then
+**Sign In to Apple…** under Signing. If that button isn't there, tap **Forget Apple Token** first, or run
+Slashplayed Companion again instead.
+
+### Added
+
+- Slashplayed keeps a record of each signing renewal in its folder in the Files app (`sprenew.log`), so you
+  can attach it to a bug report even when the app won't open.
+
+### Changed
+
+- Slashplayed now renews its own signing when a game starts in the last 5 days before it runs out, not the
+  last 3, so a free Apple ID gets more chances to renew before the app stops opening.
+  ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+
+### Fixed
+
+- When Apple no longer accepts the Apple sign-in Slashplayed saved on your device, Slashplayed now says so
+  before the game starts, with the day it stops opening, **Sign In to Apple…**, and **Play Anyway**. Before,
+  the game started and the warning only showed on the start screen afterwards, so the app could stop opening
+  without you seeing it. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- **Sign In to Apple…** on the device no longer stays on "Apple's server is busy, retrying…" forever when
+  Apple's sign-in server is busy more than once, or asks for a code after being busy. It goes on to the code
+  or the result. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- The start screen's signing warning (such as **Sign In to Apple…** after Apple stopped taking the device's
+  token) no longer disappears on the next game start while the problem is still there. It goes once a
+  renewal works, you sign in to Apple, or you run the companion again.
+- When Apple renews Slashplayed's signing but the app's signing certificate is no longer on your Apple team
+  (another computer or sideloading tool replaced it), the start screen and Settings now say so and tell you
+  to run Slashplayed Companion again. Before, Slashplayed reported the renewal as fine and then stopped
+  opening with "no longer available". A renewal that doesn't push the date back is no longer reported as
+  fine either. ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+- Pull Device Logs and Export Diagnostics now include the last signing renewal's result.
+
+## [1.13.1] - 2026-12-21
+
+### Fixed
+
+- Signing in to Apple, in the Windows and Linux companion or with **Sign In to Apple…** on the device, no
+  longer fails the first time Apple's sign-in server says it's unavailable (a 502, 503, or 504), which it
+  has done often since mid-December. Slashplayed tries again by itself a few times and says "Apple's
+  server is busy, retrying…" while it waits. That takes a minute at most, and it can give up after a few
+  seconds, since sending your password again and again could lock your Apple ID. If it still can't get
+  through, it says the problem is Apple's server, not your password, so wait a few minutes and try again.
+  ([#188](https://github.com/paulstraw/slashplayed/issues/188))
+
+## [1.13.0] - 2026-12-20
+
+### Added
+
+- With a paid Apple Developer Program team, Slashplayed has a VPN of its own and turns it on itself when a
+  game starts, so you no longer need LocalDevVPN, WireGuard, or any other VPN app. The first time, the
+  device asks to add Slashplayed's VPN configuration: tap **Allow**, and enter your passcode if it asks.
+  It only carries connections to the device's own developer services; the rest of your traffic doesn't
+  go through it. It never turns off a VPN you already have on by itself: Slashplayed asks first, and
+  **Keep Mine** keeps using yours from then on. Free Apple Accounts
+  can't have it (Apple doesn't allow it for Personal Teams), so they keep using WireGuard or another
+  loopback VPN. ([#171](https://github.com/paulstraw/slashplayed/issues/171))
+- WireGuard, free on the App Store, works as the loopback VPN. On the device's **Turn on your loopback
+  VPN** screen, **Add Slashplayed to WireGuard** hands WireGuard a tunnel Slashplayed made for that
+  device, and Slashplayed runs its other end itself: no server, nothing to type. Slashplayed can't turn
+  WireGuard on, so turn the tunnel on in WireGuard, Settings, Control Center, or a Shortcuts **Set VPN**
+  action (or use WireGuard's On-Demand Activation). It works only on Wi-Fi, and Airplane Mode doesn't get
+  around cellular data with it. ([#171](https://github.com/paulstraw/slashplayed/issues/171))
 
 ### Changed
 

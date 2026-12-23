@@ -77,6 +77,34 @@ offers the controller's again when you use one. Either way the screen reloads. T
   move some.
 - They go away when you press a button on a game controller, and come back when it disconnects.
 
+## Using WireGuard
+
+With a free Apple Account and without LocalDevVPN, the free [WireGuard](https://apps.apple.com/app/wireguard/id1441195209) app from the
+App Store can be the loopback VPN. Slashplayed makes the tunnel on the device and runs its other end
+itself, so there's no server and nothing to type:
+
+1. Install WireGuard on the iPad, iPhone, or Vision Pro.
+2. Start a game in Slashplayed. On **Turn on your loopback VPN**, tap **Add Slashplayed to WireGuard**,
+   and choose WireGuard in the share sheet (or **Save to Files**, then in WireGuard tap **+** > **Create
+   from file or archive**).
+3. Allow the VPN configuration when the device asks.
+4. Turn on the **Slashplayed** tunnel in WireGuard and come back to Slashplayed: the game starts by itself.
+
+From then on the screen says **Turn on WireGuard** when it's off. What to know:
+
+- **Slashplayed can't turn WireGuard on.** WireGuard has no link another app can open, so you turn the
+  tunnel on yourself: in WireGuard, in **Settings > VPN**, or, on an iPad or iPhone, from **Control
+  Center** (add the VPN control) or with a Shortcuts **Set VPN** action. Or edit the tunnel in WireGuard
+  and turn on **On-Demand Activation** for Wi-Fi, so it comes on by itself.
+- **It carries only Slashplayed's own traffic.** The tunnel routes nothing but 10.7.0.1, the device
+  itself, so leaving it on changes nothing else. The device runs one VPN at a time, though: with it on,
+  another VPN is off.
+- **Wi-Fi only, and no Airplane Mode way around it.** As with any loopback VPN, the device's developer
+  services answer only on Wi-Fi. WireGuard also turns itself off with no network at all, so on cellular
+  data, join a Wi-Fi network: Airplane Mode won't do, and in Airplane Mode the screen says **Connect to
+  Wi-Fi** though Settings shows WireGuard as Connected.
+- **Deleted the tunnel in WireGuard?** Tap **Add to WireGuard Again** on the **Turn on WireGuard** screen.
+
 ## Signing in
 
 The first time, Slashplayed asks for your **Battle.net email and password**. It keeps them in the
@@ -184,7 +212,7 @@ A free Apple ID (a Personal Team) plays every game, with limits:
 
 - The app's signature lasts **7 days**. The companion warns two days ahead and signs it again at the
   next Play. Or, optionally, sign in to Apple on the device (Slashplayed's **Settings > Signing > Sign In
-  to Apple…**), and Slashplayed renews its own signing when a game starts in the last 3 days, or whenever you tap
+  to Apple…**), and Slashplayed renews its own signing when a game starts in the last 5 days, or whenever you tap
   **Renew Signing Now** there (with your loopback VPN on). That's a
   second sign-in to your Apple ID, through a third-party server, as sideloading tools do, so use a
   secondary Apple ID on the team if you can. Your password isn't kept.
@@ -219,11 +247,17 @@ update". If no update is out, the companion's **Report It…** opens a pre-fille
 - **A loopback VPN has to be on at every start.** Slashplayed's helper attaches to the game for a
   second or two to prepare its code, and reaches the device's developer services through a VPN on the
   device that sends 10.7.0.1 back to it (see the [README's requirements](../README.md#requirements)).
-  The Mac or PC needs no VPN. If it's off, Slashplayed waits and starts the game once it's on: it opens
+  The Mac or PC needs no VPN. With a paid team, Slashplayed turns on its own VPN by itself (the first
+  time, tap **Allow** when the device asks to add its VPN configuration). When another VPN is already on,
+  it asks first: **Use Slashplayed's VPN** turns yours off, and **Keep Mine** keeps using it. With a free one, if it's off,
+  Slashplayed waits and starts the game once it's on: it opens
   LocalDevVPN for you when that's installed, and otherwise asks you to turn on your VPN in its own app.
   Apple took LocalDevVPN off the App Store in December 2026; if you had it, redownload it from your App
-  Store purchases. The VPN works only on Wi-Fi: on cellular data, turn on Airplane Mode for now, and
-  turn it off again when Slashplayed says "Waiting for the Internet".
+  Store purchases. Without it, use WireGuard ([Using WireGuard](#using-wireguard)). The VPN works only
+  on Wi-Fi: on cellular data, start the game online, and turn on Airplane Mode only when Slashplayed's
+  VPN screen asks for it. Before that screen, Slashplayed may renew its signing over the internet, and in
+  Airplane Mode that renewal fails. Turn Airplane Mode off again when Slashplayed says "Waiting for the
+  Internet" (not with WireGuard, which turns itself off in Airplane Mode).
 - **The game's on-screen keyboard is on an iPad or iPhone only.** On a Vision Pro, chat and
   authenticator codes need a hardware keyboard.
   [Details](troubleshooting.md#the-on-screen-keyboard).
