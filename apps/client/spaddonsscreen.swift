@@ -330,7 +330,7 @@ struct AddonBrowseView: View {
                 }
             } footer: {
                 if !addons.offered.isEmpty {
-                    Text("Addons whose authors publish them on GitHub, WoWInterface, or Tukui, for \(sp_flavor_name(addons.flavor)). Addons only on CurseForge or Wago aren’t here: add those in Files.")
+                    Text("Addons whose authors publish them on GitHub, WoWInterface, or Tukui, for \(sp_flavor_name(addons.flavor)). Addons only on CurseForge or Wago aren’t here: copy those from a Mac with Slashplayed Companion, or add them in Files.")
                 }
             }
         }

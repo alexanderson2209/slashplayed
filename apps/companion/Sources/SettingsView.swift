@@ -157,7 +157,7 @@ struct SettingsView: View {
             } header: {
                 Text("Copy Addons from This Mac")
             } footer: {
-                caption("On: addons installed on this Mac, such as by the CurseForge app, are copied at Play, and while this app is open and the device is connected. Ones you remove here are removed there. Addons Slashplayed installed on the device aren't changed.")
+                caption("On: addons installed on this Mac, such as by the CurseForge app, are copied at Play, and while this app is open and the device is connected. This Mac's copy replaces one you added in Files. Copied addons you remove here are removed there. Addons Slashplayed installed on the device aren't changed.")
             }
         }
     }

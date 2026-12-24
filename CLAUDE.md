@@ -21,9 +21,10 @@ the owner asks for it.
   `ClientAssembly.swift` (the device app, which holds no game), `ClientBuild.swift` (its build and install,
   and each game's unchanged slice copied into the device's `Library/spgames` when the device's is missing or
   older), `BindCheck.swift` (each slice's imports against the shims, before it's copied), `Signing.swift`,
-  `GameStore.swift`/`GameFiles.swift` (archive selection, sync), `MacAddons.swift` (the Mac's addons, copied to the device), `BlizzardCDN.swift` (the
-  patch service and CDN: version rows, configs, and the client's arm64 slice), `ClientLauncher.swift`
-  (launch, following the on-device prepare), `TokenRelay.swift`, `Pairing.swift` (the device's
+  `GameStore.swift`/`GameFiles.swift` (archive selection, sync), `MacAddons.swift` (the Mac's addons, copied
+  to the device), `BlizzardCDN.swift` (the patch service and CDN: version rows, configs, and the client's
+  arm64 slice), `ClientLauncher.swift` (launch, following the on-device prepare), `TokenRelay.swift`,
+  `Pairing.swift` (the device's
   RemotePairing record over USB, through idevice, and lockdown's free space), `DeveloperDiskImage.swift` (Xcode's DDI into the
   app's container), `Diagnostics.swift`, `Onboarding*.swift`. Tests in `Tests/`.
   At run time it reads only its bundled resources (`bundle-resources.sh`), never the repo, and runs only

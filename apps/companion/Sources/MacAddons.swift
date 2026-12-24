@@ -8,7 +8,8 @@ import Foundation
 /// A per-device choice (Device.copiesAddons), off at first: the Mac's copy of a folder replaces the device's.
 /// Never touched: Slashplayed's own addons, and the folders the device's addon manager installed
 /// (Library/spaddons-<flavor>.json), which it updates itself. Two owners would take turns undoing each other.
-/// A folder this Mac copied and then lost (the addon was removed here) is listed for the launcher to delete at
+/// Only a folder this Mac copied is ever deleted there (Memory): one added by hand in Files isn't, even when it's
+/// the same as the Mac's. A folder this Mac copied and then lost (the addon was removed here) is listed for the launcher to delete at
 /// its next start (Library/spaddons-delete-<flavor>.txt, spaddons.m's sp_addons_delete_listed), as devicectl
 /// can't. Its --remove-existing-content isn't a way to: it empties the destination's parent, so replacing
 /// AddOns/Foo with it deleted AddOns/Bar (iPhone, Xcode 27.2, 2026-12-16). So a file an addon's update dropped
@@ -32,26 +33,49 @@ enum MacAddons {
 
     /// What a game's AddOns folder on the Mac holds.
     struct Scan {
+        /// The AddOns folder read, which says which install the addons are from (Memory.directory).
+        var directory = ""
         /// The folders WoW would load, by name.
         var folders: [Folder] = []
         /// Everything there, lowercased: a folder that isn't loaded any more is still not a removed one.
         var names: Set<String> = []
+        /// When anything there last changed.
+        var changed = Date.distantPast
+
+        /// Whether nothing has changed for `settleTime`, so an update still being unpacked isn't copied half
+        /// done, nor a folder it's replacing taken for a removed one. A change dated later than now (the clock
+        /// was set back) counts as settled, or it would hold every copy until then.
+        func isSettled(at now: Date = Date()) -> Bool { !(0..<MacAddons.settleTime).contains(now.timeIntervalSince(changed)) }
     }
+
+    static let settleTime: TimeInterval = 15
 
     /// Reads `directory`. Its folders are those holding a TOC named after them (Foo.toc, Foo_Mainline.toc);
     /// anything else there (a download, an AddOns folder unpacked inside AddOns) isn't copied, nor is a
-    /// symlinked folder, an addon developer's checkout: devicectl would copy the link. Nil when it can't be
-    /// read (the game was uninstalled, or its drive is away), which says nothing about what was removed.
+    /// symlinked folder, an addon developer's checkout: devicectl would copy the link. AddOns itself can be a
+    /// symlink. Nil when it can't be read (the game was uninstalled, or its drive is away), which says nothing
+    /// about what was removed.
     static func scan(_ directory: URL) -> Scan? {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
-        guard let found = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys,
+        // Resolved: contentsOfDirectory fails on a symlink.
+        let addons = directory.resolvingSymlinksInPath()
+        guard let found = try? FileManager.default.contentsOfDirectory(at: addons, includingPropertiesForKeys: keys,
                                                                        options: .skipsHiddenFiles) else { return nil }
+        var changed = changeDate(addons)
         let folders = found.compactMap { url -> Folder? in
             guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isDirectory == true, v.isSymbolicLink != true else { return nil }
-            let name = url.lastPathComponent, files = files(under: url)
+            let name = url.lastPathComponent, (files, date) = files(under: url)
+            changed = max(changed, date)
             return files.keys.contains { isTOC($0, of: name) } ? Folder(name: name, url: url, files: files) : nil
         }
-        return Scan(folders: folders.sorted { $0.name < $1.name }, names: Set(found.map { $0.lastPathComponent.lowercased() }))
+        return Scan(directory: directory.path, folders: folders.sorted { $0.name < $1.name },
+                    names: Set(found.map { $0.lastPathComponent.lowercased() }), changed: changed)
+    }
+
+    /// When a file or folder last changed on this Mac: its inode's date, as an unzipped file's modification
+    /// date can be the one it had in the zip.
+    private static func changeDate(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?.attributeModificationDate ?? .distantPast
     }
 
     /// Whether `path`, relative to the folder `name`, is a TOC WoW reads for it: Foo.toc, or one game's
@@ -63,17 +87,19 @@ enum MacAddons {
         return rest == ".toc" || (!rest.contains("/") && (rest.first == "_" || rest.first == "-"))
     }
 
-    private static func files(under folder: URL) -> [String: Info] {
-        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        var files: [String: Info] = [:]
-        guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else { return [:] }
+    /// The files under `folder` by path relative to it, and when anything in it last changed.
+    private static func files(under folder: URL) -> (files: [String: Info], changed: Date) {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .attributeModificationDateKey]
+        var files: [String: Info] = [:], changed = changeDate(folder)
+        guard let e = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else { return ([:], changed) }
         for case let url as URL in e {
-            guard let v = try? url.resourceValues(forKeys: keys), v.isRegularFile == true,
-                  let size = v.fileSize, let date = v.contentModificationDate else { continue }
+            guard let v = try? url.resourceValues(forKeys: keys) else { continue }
+            changed = max(changed, v.attributeModificationDate ?? .distantPast)
+            guard v.isRegularFile == true, let size = v.fileSize, let date = v.contentModificationDate else { continue }
             // By depth, not by dropping `folder`'s path: the enumerator can spell that another way (/private/var for /var).
             files[url.pathComponents.suffix(e.level).joined(separator: "/")] = (Int64(size), date)
         }
-        return files
+        return (files, changed)
     }
 
     /// The folders the device's addon manager installed, from its record's bytes. A record that can't be read
@@ -86,6 +112,31 @@ enum MacAddons {
         return Set(try JSONDecoder().decode(Record.self, from: record).addons.flatMap(\.folders).map { $0.lowercased() })
     }
 
+    /// What the companion remembers of a game's addons on a device, so it deletes only what it copied there.
+    struct Memory: Equatable {
+        /// The folders on the device that this Mac copied.
+        var folders: [String] = []
+        /// The ones of them in the list the launcher was last sent.
+        var listed: [String] = []
+        /// The Mac's AddOns folder they were copied from.
+        var directory: String?
+
+        /// The launcher has carried out its list (it deletes the list with the folders): a folder of that name
+        /// on the device now was put there since, by hand, and isn't this Mac's.
+        mutating func launcherRan() {
+            folders.removeAll(where: listed.contains)
+            listed = []
+        }
+
+        /// Another game install was picked: the addons it doesn't have weren't removed, so they stay on the device.
+        mutating func use(_ mac: Scan) {
+            if let directory, directory != mac.directory {
+                folders.removeAll { !mac.names.contains($0.lowercased()) }
+            }
+            directory = mac.directory
+        }
+    }
+
     struct Plan {
         /// The folders to copy whole (devicectl skips their unchanged files).
         var copies: [Folder] = []
@@ -93,7 +144,7 @@ enum MacAddons {
         var managed: [String] = []
         /// The folders to delete on the device: this Mac copied them, and they're gone from it.
         var deletions: [String] = []
-        /// The folders on the device that are this Mac's once the plan is carried out (the next plan's `copied`).
+        /// The folders that are still this Mac's, before any of `copies` is made.
         var copied: [String] = []
     }
 
@@ -107,7 +158,8 @@ enum MacAddons {
                 plan.managed.append(folder.name)
                 continue
             }
-            plan.copied.append(folder.name)
+            // Not one that's there and up to date but wasn't copied from here: it was added by hand.
+            if copied.contains(folder.name) { plan.copied.append(folder.name) }
             if folder.files.contains(where: { path, info in
                 GameFiles.needsCopy(have: onDevice["\(folder.name)/\(path)"], source: info, sizeOnly: false)
             }) {
@@ -146,18 +198,10 @@ enum MacAddons {
         }
     }
 
-    /// Decides when the background check (Pipeline.copyChangedAddons) copies a game's addons.
-    struct Watch {
-        private var seen: [Flavor: String] = [:]
-
-        /// Whether `folders` are to be sent: they differ from the ones last sent (`sent`, a signature), and are
-        /// the same as at the last look, so an update still being unpacked isn't copied half done, nor a folder
-        /// it's replacing taken for a removed one. None at all is a change only once some were sent.
-        mutating func isDue(_ flavor: Flavor, _ folders: [Folder], sent: String?) -> Bool {
-            let now = signature(folders)
-            let settled = seen.updateValue(now, forKey: flavor) == now
-            return settled && now != sent && !(folders.isEmpty && sent == nil)
-        }
+    /// Whether the background check (Pipeline.copyChangedAddons) copies what it found: it's settled, and differs
+    /// from what was last sent (`sent`, a signature). No addons at all is a change only once some were sent.
+    static func isDue(_ mac: Scan, sent: String?, at now: Date = Date()) -> Bool {
+        mac.isSettled(at: now) && signature(mac.folders) != sent && !(mac.folders.isEmpty && sent == nil)
     }
 
     /// What sending one or more games' addons came to.
@@ -187,34 +231,60 @@ enum MacAddons {
         }
     }
 
+    /// The device calls `send` makes, so the tests can stand in for the device.
+    struct Link {
+        var files: (_ directory: String, _ recursive: Bool) async throws -> [String: Info]
+        var fetch: (_ source: String, _ destination: URL) async throws -> Void
+        var copy: (_ source: URL, _ destination: String) async throws -> Void
+    }
+
     /// Sends the Mac's addons to the device's `flavor`, as plan says, and returns the plan it carried out; nil
-    /// when the device has nothing of that game yet (onDevice). `willCopy` is told the folders that are this
-    /// Mac's before any is copied, so a copy cut short doesn't forget them.
-    static func send(_ mac: Scan, _ flavor: Flavor, to device: Device, copied: [String],
-                     willCopy: ([String]) -> Void) async throws -> Plan? {
+    /// when the device has nothing of that game yet (onDevice). `remember` is given the memory each time it
+    /// changes: each folder just before it's copied, so a copy cut short neither forgets the one it was on nor
+    /// claims the ones it didn't reach.
+    static func send(_ mac: Scan, _ flavor: Flavor, over link: Link, memory: Memory,
+                     remember: (Memory) -> Void) async throws -> Plan? {
         // All of Documents: listing an AddOns folder that isn't there fails as a dropped connection does.
-        guard let onDevice = onDevice(try await device.files(in: "Documents", recursive: true), flavor) else { return nil }
-        let library = try await device.files(in: "Library", recursive: false)
+        guard let onDevice = onDevice(try await link.files("Documents", true), flavor) else { return nil }
+        let library = try await link.files("Library", false)
         let record = "spaddons-\(flavor.rawValue).json", list = "spaddons-delete-\(flavor.rawValue).txt"
         let scratch = FileManager.default.temporaryDirectory.appending(path: "sp-addons-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
         var owned: Set<String> = []
         if library[record] != nil {
-            try await device.fetch("Library/\(record)", to: scratch)
+            try await link.fetch("Library/\(record)", scratch)
             owned = try managed(record: Data(contentsOf: scratch))
             try FileManager.default.removeItem(at: scratch)
         }
-        let plan = plan(mac, onDevice: onDevice, managed: owned, copied: copied)
-        willCopy(plan.copied)
+        var memory = memory
+        if library[list] == nil { memory.launcherRan() }
+        memory.use(mac)
+        let plan = plan(mac, onDevice: onDevice, managed: owned, copied: memory.folders)
+        memory.folders = plan.copied
+        remember(memory)
         // Before the copies, and over any older list, so a folder the Mac has again isn't deleted once it's back.
         if !plan.deletions.isEmpty || library[list] != nil {
             try Data((plan.deletions.joined(separator: "\n") + "\n").utf8).write(to: scratch)
-            try await device.copy(scratch, to: "Library/\(list)")
+            try await link.copy(scratch, "Library/\(list)")
+            memory.listed = plan.deletions
+            remember(memory)
         }
         for folder in plan.copies {
             try Task.checkCancellation()
-            try await device.copy(folder.url, to: "Documents/\(flavor.folder)/Interface/AddOns/\(folder.name)")
+            if !memory.folders.contains(folder.name) {
+                memory.folders.append(folder.name)
+                remember(memory)
+            }
+            try await link.copy(folder.url, "Documents/\(flavor.folder)/Interface/AddOns/\(folder.name)")
         }
         return plan
+    }
+}
+
+extension MacAddons.Link {
+    init(_ device: Device) {
+        self.init(files: { try await device.files(in: $0, recursive: $1) },
+                  fetch: { try await device.fetch($0, to: $1) },
+                  copy: { try await device.copy($0, to: $1) })
     }
 }

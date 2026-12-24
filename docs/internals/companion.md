@@ -47,13 +47,19 @@ they've chosen for the device, whether or not the game is installed on the Mac:
    device](#game-data-on-the-device).
    **Copy Addons from This Mac**, another per-device choice, copies the install's addon folders
    (`MacAddons.swift`), so what the CurseForge app updates on the Mac reaches the device: at Play, and from
-   the companion's 15 s device check once the Mac's folders have changed and settled (`MacAddons.Watch`),
-   on a task of its own that Play takes over from. A game the device has nothing of yet is left until it
-   does. It skips Slashplayed's own addons and the folders in the device's `Library/spaddons-<flavor>.json`
-   ([The addons](device-app.md#the-addons)). It remembers the folders it copied, per device and game; one
+   the companion's 15 s device check once the Mac's folders have changed and settled (`MacAddons.isDue`),
+   on a task of its own that any action takes over from. Settled is nothing changed for 15 s, by inode dates
+   (an unzipped file can keep its date from the zip); Play waits for it too, for up to a minute, since the
+   background check doesn't run until the game Play started quits. A game the device has nothing of yet is
+   left until it does. It skips Slashplayed's own addons and the folders in the device's
+   `Library/spaddons-<flavor>.json` ([The addons](device-app.md#the-addons)). It remembers the folders it
+   copied, per device and game
+   (`MacAddons.Memory`), and not one that was already there and the same, which was added by hand. One
    that's gone from the Mac goes in `Library/spaddons-delete-<flavor>.txt`, for the launcher to delete at its
-   next start. An AddOns folder that can't be read deletes nothing. devicectl's
-   `--remove-existing-content` isn't used: it empties the destination's parent, every other addon included.
+   next start; once that list is gone the launcher has run, and a folder of that name is no longer this
+   Mac's. Picking another game install forgets the folders it doesn't have, rather than delete them. An
+   AddOns folder that can't be read deletes nothing. devicectl's `--remove-existing-content` isn't used: it
+   empties the destination's parent, every other addon included.
 6. **Launch and load.** At every launch the helper, on the device, attaches to the app and services one
    stop, the JIT prepare ([Running the client](loading.md)), then detaches, and the launcher loads the
    client with spguest ([Loading the client](loading.md#loading-the-client-spguest)). The Mac isn't
@@ -98,12 +104,13 @@ archives' own symbols name.
 ## Without a game install on the Mac
 
 A game install on the Mac is optional, and so is Battle.net. The companion's pipeline doesn't read the
-install; it's the source of two choices only: **Copy Game Files from This Mac** (step 5) and **Play with
-My Mac's Battle.net** (see [Sandbox redirects](shims.md#sandbox-redirects)), which the menu by Play
-offers only when one of the device's games is installed. The small identity file login needs from the Mac
-needs no install. Onboarding (`Onboarding.swift`) requires Xcode, the team, the device, and a game per
-device. Its VPN step only reports which devices have LocalDevVPN and always passes, since any loopback VPN
-works and nothing on the Mac can tell one apart; its last step lists what the Mac has installed and always passes.
+install; it's the source of three choices only: **Copy Game Files from This Mac** and **Copy Addons from
+This Mac** (step 5), and **Play with My Mac's Battle.net** (see [Sandbox
+redirects](shims.md#sandbox-redirects)), which the menu by Play offers only when one of the device's games
+is installed. The small identity file login needs from the Mac needs no install. Onboarding
+(`Onboarding.swift`) requires Xcode, the team, the device, and a game per device. Its VPN step only reports
+which devices have LocalDevVPN and always passes, since any loopback VPN works and nothing on the Mac can
+tell one apart; its last step lists what the Mac has installed and always passes.
 
 ## Game data on the device
 

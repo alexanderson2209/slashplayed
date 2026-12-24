@@ -356,6 +356,16 @@ static NSMutableArray<NSMutableDictionary *> *record_read(NSString *path) {
     return out;
 }
 
+// Whether record_read gives all of the record at `path`: one that's there and can't be read, or has an entry
+// that can't, reads as owning less than it does.
+static BOOL record_whole(NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data) return ![NSFileManager.defaultManager fileExistsAtPath:path];
+    id d = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    return [d isKindOfClass:NSDictionary.class] && [d[@"addons"] isKindOfClass:NSArray.class] &&
+           [d[@"addons"] count] == record_read(path).count;
+}
+
 static BOOL record_write(NSString *path, NSArray *addons) {
     NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"addons": addons}
                                                    options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nil];
@@ -780,6 +790,7 @@ NSString *sp_addons_delete_listed(NSString *game, NSString *record, NSString *li
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *text = [NSString stringWithContentsOfFile:list encoding:NSUTF8StringEncoding error:nil];
     if (!text) return nil;
+    if (!record_whole(record)) return @"kept what the Mac removed: the record of the addons installed here can't be read";
     NSMutableSet<NSString *> *owned = [NSMutableSet set];
     for (NSDictionary *a in record_read(record))
         for (NSString *f in a[@"folders"])

@@ -151,10 +151,10 @@ final class Pipeline {
     private var onDevice: [Flavor: ClientAssembly.Stamp] = [:]
     /// The log, and each step's outcome, for this run of the app.
     private let logFile = LogFile(Paths.logs.appending(path: "companion.txt"), t0: Date())
-    /// The background copy of this Mac's addons (copyChangedAddons): the one running, what it saw last, and
-    /// when one that couldn't copy is tried again.
+    /// The background copy of this Mac's addons (copyChangedAddons): the check running, whether it has got to
+    /// the device, and when one that couldn't copy is tried again.
     private var addonsTask: Task<Void, Never>?
-    private var addonsWatch = MacAddons.Watch()
+    private var addonsSending = false
     private var addonsRetry = Date.distantPast
     /// GameFiles.size by games and install date.
     private var sizeCache: [String: Int64] = [:]
@@ -267,6 +267,7 @@ final class Pipeline {
     /// Turns Copy Addons from This Mac on or off for a device (Settings > Games).
     func setCopiesAddons(_ on: Bool, for device: Device) {
         device.setCopiesAddons(on)
+        if !on { addonsTask?.cancel() }
         addonsRetry = .distantPast
         gamesRevision += 1
     }
@@ -417,8 +418,12 @@ final class Pipeline {
             self.set(.files, .active, title: "Copying addons to the \(self.device.noun)…")
             _ = try await self.readInstall(for: .files, fix: "Copying addons reads it. Try again once the drive answers.")
             do {
-                await self.stopBackgroundAddons()
-                let text = try await self.sendAddons(self.device.flavors, to: self.device).text(noun: self.device.noun)
+                var found: [(Flavor, MacAddons.Scan)] = []
+                for flavor in self.device.flavors {
+                    if let mac = try await self.settledAddons(flavor) { found.append((flavor, mac)) }
+                }
+                self.set(.files, .active, title: "Copying addons to the \(self.device.noun)…")
+                let text = try await self.sendAddons(found, to: self.device).text(noun: self.device.noun)
                 self.set(.files, .done, title: text.title, detail: text.detail)
             } catch let e as CancellationError {
                 throw e
@@ -611,6 +616,7 @@ final class Pipeline {
         log.removeAll()
         steps = Self.freshSteps(device, ids)
         run {
+            await self.stopBackgroundAddons()
             await self.chooseDevice()
             self.target = nil
             self.steps = Self.freshSteps(self.device, ids)
@@ -1082,15 +1088,16 @@ final class Pipeline {
     }
 
     /// Play's copy of the Mac's addons for `flavor`, after the files step's own work, whose line it puts back.
-    /// An addon that can't be copied is logged, not a reason not to play. It doesn't wait for an update still
-    /// being unpacked, as the background copy does: that one sends the rest, and /reload loads it.
+    /// An addon that can't be copied is logged, not a reason not to play.
     private func playAddons(_ flavor: Flavor) async throws {
         let files = steps.first { $0.id == .files }
         set(.files, .active, title: "Copying addons to the \(device.noun)…")
         do {
             _ = try await GameInstall.read()
-            await stopBackgroundAddons()
-            try await sendAddons([flavor], to: device)
+            if let mac = try await settledAddons(flavor) {
+                set(.files, .active, title: "Copying addons to the \(device.noun)…")
+                try await sendAddons([(flavor, mac)], to: device)
+            }
         } catch let e as CancellationError {
             throw e
         } catch {
@@ -1099,31 +1106,47 @@ final class Pipeline {
         if let files, let i = steps.firstIndex(where: { $0.id == .files }) { steps[i] = files }
     }
 
-    /// Ends the background copy, after the folder it's on, so it and an action don't copy the same one at once.
-    private func stopBackgroundAddons() async {
-        addonsTask?.cancel()
-        await addonsTask?.value
+    /// The Mac's addons for `flavor` once they've settled (MacAddons.Scan.isSettled); nil when there are none to
+    /// read. Play can't leave an update being unpacked to the background copy: that one waits until the game
+    /// Play started has quit. After a minute of changes it gives up, so an addon app can't hold Play.
+    private func settledAddons(_ flavor: Flavor) async throws -> MacAddons.Scan? {
+        let limit = Date().addingTimeInterval(60)
+        while let mac = await Self.macAddons(flavor) {
+            if mac.isSettled() { return mac }
+            guard Date() < limit else {
+                throw Failure("\(flavor.name)'s addons on this Mac are still changing. Once the addon app has finished updating them, copy them again.")
+            }
+            set(.files, .active, title: "Waiting for this Mac's addons to finish updating…")
+            try await Task.sleep(for: .seconds(3))
+        }
+        return nil
     }
 
-    /// Sends the Mac's addons for `flavors` to `device` (MacAddons.send), logging what went. The caller has read
-    /// the install (GameInstall), so a stalled drive is found within its limit, not here.
+    /// Ends the background copy, so it and an action don't use the device's app at once. The folder it was on is
+    /// cut short, and copied again by the next copy. It's waited for only once it has got to the device: before
+    /// that it reads the install, and a stalled drive would hold every action.
+    private func stopBackgroundAddons() async {
+        addonsTask?.cancel()
+        if addonsSending { await addonsTask?.value }
+    }
+
+    /// Sends the Mac's addons, as `found` for each game, to `device` (MacAddons.send), logging what went.
     @discardableResult
-    private func sendAddons(_ flavors: [Flavor], to device: Device) async throws -> MacAddons.Outcome {
+    private func sendAddons(_ found: [(Flavor, MacAddons.Scan)], to device: Device) async throws -> MacAddons.Outcome {
         var outcome = MacAddons.Outcome()
-        let defaults = UserDefaults.standard
-        for flavor in flavors {
-            guard let mac = await Self.macAddons(flavor) else { continue }
-            let copiedKey = addonsKey("addonFolders", flavor, device), copied = defaults.stringArray(forKey: copiedKey) ?? []
-            guard !mac.folders.isEmpty || !copied.isEmpty else { continue }
+        for (flavor, mac) in found {
+            let memory = addonsMemory(flavor, device)
+            guard !mac.folders.isEmpty || !memory.folders.isEmpty else { continue }
             outcome.found += mac.folders.count
             // Not recorded as sent: once the game is there, the background copy sends them.
-            guard let plan = try await MacAddons.send(mac, flavor, to: device, copied: copied, willCopy: { defaults.set($0, forKey: copiedKey) }) else {
+            guard let plan = try await MacAddons.send(mac, flavor, over: .init(device), memory: memory,
+                                                      remember: { self.rememberAddons($0, flavor, device) }) else {
                 outcome.notOnDevice.append(flavor)
                 continue
             }
             outcome.copied += plan.copies.count
             outcome.deleted += plan.deletions.count
-            defaults.set(MacAddons.signature(mac.folders), forKey: addonsKey("sentAddons", flavor, device))
+            UserDefaults.standard.set(MacAddons.signature(mac.folders), forKey: addonsKey("sentAddons", flavor, device))
             var line = "[companion] addons: \(flavor.name): copied \(plan.copies.count) of \(SetupStatus.count(mac.folders.count, "folder")) to the \(device.noun)"
             if !plan.copies.isEmpty { line += " (\(plan.copies.map(\.name).joined(separator: " ")))" }
             if !plan.deletions.isEmpty { line += "; deleted when Slashplayed next starts there: \(plan.deletions.joined(separator: " "))" }
@@ -1133,6 +1156,20 @@ final class Pipeline {
         return outcome
     }
 
+    private func addonsMemory(_ flavor: Flavor, _ device: Device) -> MacAddons.Memory {
+        let defaults = UserDefaults.standard
+        return .init(folders: defaults.stringArray(forKey: addonsKey("addonFolders", flavor, device)) ?? [],
+                     listed: defaults.stringArray(forKey: addonsKey("addonDeletions", flavor, device)) ?? [],
+                     directory: defaults.string(forKey: addonsKey("addonSource", flavor, device)))
+    }
+
+    private func rememberAddons(_ memory: MacAddons.Memory, _ flavor: Flavor, _ device: Device) {
+        let defaults = UserDefaults.standard
+        defaults.set(memory.folders, forKey: addonsKey("addonFolders", flavor, device))
+        defaults.set(memory.listed, forKey: addonsKey("addonDeletions", flavor, device))
+        defaults.set(memory.directory, forKey: addonsKey("addonSource", flavor, device))
+    }
+
     /// The Mac's addons for `flavor`, read off the main thread.
     private static func macAddons(_ flavor: Flavor) async -> MacAddons.Scan? {
         let directory = MacAddons.directory(flavor, in: Flavor.installRoot)
@@ -1140,31 +1177,34 @@ final class Pipeline {
     }
 
     /// UserDefaults key of what was last sent to the device's app for a game: "sentAddons", the signature of the
-    /// Mac's addons then, and "addonFolders", the folders on the device that are this Mac's.
+    /// Mac's addons then, and MacAddons.Memory's "addonFolders", "addonDeletions", and "addonSource".
     private func addonsKey(_ what: String, _ flavor: Flavor, _ device: Device) -> String {
         "\(what).\(device.udid).\(Device.bundleID).\(flavor.rawValue)"
     }
 
     /// The background copy (watchDevice), so an update the CurseForge app made reaches the device with nobody
-    /// pressing Play here, once it's due (MacAddons.Watch). Also while Slashplayed is open on the device: iOS
+    /// pressing Play here, once it's due (MacAddons.isDue). Also while Slashplayed is open on the device: iOS
     /// keeps it suspended for hours, so waiting for it to go could be never, and WoW reads addons only as it
-    /// loads or at /reload. It shows no steps and isn't busy, so Play stays available.
+    /// loads or at /reload. Not while a game Play started runs: the companion is busy until it quits. It shows no
+    /// steps and isn't busy, so Play stays available.
     private func copyChangedAddons() async {
         guard device.copiesAddons, deviceAvailable == true, !Device.bundleID.isEmpty, addonsRetry < Date(),
               (try? await GameInstall.read()) != nil else { return }
         let device = device
-        var due: [Flavor] = []
+        var due: [(Flavor, MacAddons.Scan)] = []
         for flavor in device.flavors where Flavor.installed.contains(flavor) {
             guard let mac = await Self.macAddons(flavor) else { continue }
             let sent = UserDefaults.standard.string(forKey: addonsKey("sentAddons", flavor, device))
-            if addonsWatch.isDue(flavor, mac.folders, sent: sent) { due.append(flavor) }
+            if MacAddons.isDue(mac, sent: sent) { due.append((flavor, mac)) }
         }
-        guard !due.isEmpty, !isBusy, device == self.device else { return }
+        guard !due.isEmpty, !isBusy, !Task.isCancelled, device == self.device else { return }
+        addonsSending = true
+        defer { addonsSending = false }
         do {
             // A game the device doesn't have yet is looked for again later, not every 15 s: that lists all its files.
             if try await !sendAddons(due, to: device).notOnDevice.isEmpty { addonsRetry = Date().addingTimeInterval(300) }
         } catch is CancellationError {
-            // Play or Copy Addons took over.
+            // An action took over, or copying was turned off.
         } catch {
             addonsRetry = Date().addingTimeInterval(300)
             appendLog("[companion] addons: couldn't be copied, trying again in 5 minutes: \(error.localizedDescription)")

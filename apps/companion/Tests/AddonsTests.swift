@@ -38,6 +38,22 @@ final class AddonsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: list.path))
     }
 
+    /// A record that can't be read may own the folders listed: none is deleted, and the list waits.
+    func testDeletesNothingWithAnUnreadableRecord() throws {
+        let list = root.appending(path: "Library/spaddons-delete-retail.txt")
+        try FileManager.default.createDirectory(at: addons.appending(path: "Grid2"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: list.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("Grid2\n".utf8).write(to: list)
+        for bad in ["{", "[]", "{}", #"{"addons": [{"id": "grid2"}]}"#] {
+            try Data(bad.utf8).write(to: record)
+            XCTAssertEqual(sp_addons_delete_listed(game.path, record.path, list.path)?.hasPrefix("kept"), true, bad)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: addons.appending(path: "Grid2").path), bad)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: list.path), bad)
+        }
+        try Data(#"{"addons": []}"#.utf8).write(to: record)
+        XCTAssertEqual(sp_addons_delete_listed(game.path, record.path, list.path), "deleted 1 the Mac removed (Grid2), skipped 0")
+    }
+
     // ---- making zips
 
     /// A zip of stored entries, each name as given (unsafe ones included), with Unix modes when given.

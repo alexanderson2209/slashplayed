@@ -202,8 +202,9 @@ Mac's, and the files step says which:
 
 Neither is needed. The companion builds each game from the Mac client it downloads from Blizzard, the
 game on the device fetches its own data, and you sign in on the device. A game Battle.net installed on
-this Mac adds two things: **Copy Game Files from This Mac** (above), and **Play with My Mac's
-Battle.net** in the menu by Play, which shows only when one of the device's games is installed here.
+this Mac adds three things: **Copy Game Files from This Mac** (above), **Copy Addons from This Mac** (see
+the [guide](guide.md#curseforge-addons-from-a-mac)), and **Play with My Mac's Battle.net** in the menu by
+Play, which shows only when one of the device's games is installed here.
 The onboarding step lists what it found and always passes.
 
 - **No game found, though one is installed**: it's somewhere other than `/Applications/World of

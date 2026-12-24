@@ -10,8 +10,10 @@ All notable changes to Slashplayed are documented here. The format is based on
 
 - On a Mac, addons you install with the CurseForge app (or any other way) can be copied to your iPad,
   iPhone, or Vision Pro: turn on Copy Addons from This Mac in the companion's Settings > Games. Updates
-  follow on their own while the companion is open and the device is connected, and at Play. An addon you
-  remove on the Mac is removed from the device too. Addons Slashplayed installed on the device stay its own.
+  follow on their own while the companion is open and the device is connected, and at Play. An addon
+  copied this way that you remove on the Mac is removed from the device too; ones you added only in
+  Files stay. Addons Slashplayed installed on the device stay its own.
+  ([#181](https://github.com/paulstraw/slashplayed/issues/181))
 
 ## [1.14.0] - 2026-12-23
 

@@ -14,9 +14,11 @@
 // every game it lists, the ones the device has nothing of as "Install <game>" (sp_games).
 // First it deletes the game files the Mac companion listed in Library/spdelete.txt (devicectl can't
 // delete): CASC index files a patch replaced, before the client opens the indexes, and archives no
-// ticked game uses. So are the addons removed on the Mac (sp_addons_delete_all_listed). Then it writes the space left on the device to Library/spfree.txt, for the companion's
-// free space and its check that a copy fits (write_free_space). It retires a Library/spgames file that isn't
-// a client spguest can load (an image an older Slashplayed assembled and signed there, an MH_BUNDLE, or a cut
+// ticked game uses. It deletes the addons the companion copied here that were since removed on the Mac the
+// same way (sp_addons_delete_all_listed). Then it writes the space left on the device to Library/spfree.txt,
+// for the companion's free space and its check that a copy fits (write_free_space). It retires a
+// Library/spgames file that isn't a client spguest can load (an image an older Slashplayed assembled and
+// signed there, an MH_BUNDLE, or a cut
 // short copy: sp_slice_retire, which also deletes what an older one's signing left beside it), and deletes the
 // signing identity an older one kept (forget_identity). Before the
 // start screen, a leftover login.txt in any game's folder is deleted (splogin.m). Once the flavor is picked: a

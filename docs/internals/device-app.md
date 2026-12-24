@@ -371,4 +371,5 @@ and once a game is picked `sp_addons_hold` stops any swap, since the game reads 
 **Addons copied from a Mac** (the companion's **Copy Addons from This Mac**, `MacAddons.swift`) are folders
 added by hand to the app: listed, never updated by it. The ones removed on the Mac come as a list of names,
 `Library/spaddons-delete-<flavor>.txt`, which `sp_addons_delete_listed` deletes at the launcher's start. It
-takes plain folder names only, and skips Slashplayed's own addons and any folder its record owns.
+takes plain folder names only, and skips Slashplayed's own addons and any folder its record owns. If that
+record can't be read, it deletes nothing and keeps the list.

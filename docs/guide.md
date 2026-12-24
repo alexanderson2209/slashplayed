@@ -129,8 +129,9 @@ Each game's **Addons** in Slashplayed's Settings (the gear on the start screen) 
 - **Open AddOns Folder** opens the folder in Files.
 
 Changes apply the next time the game starts. Addons only on CurseForge or Wago aren't in the catalog; copy
-them from a Mac (below), or add them in Files. When you quit a game (Exit Game or Quit), Slashplayed opens again on its start screen, so
-you can change addons and play again without closing the app. That needs the loopback VPN on, as playing does.
+them from a Mac (below), or add them in Files. When you quit a game (Exit Game or Quit), Slashplayed opens
+again on its start screen, so you can change addons and play again without closing the app. That needs the
+loopback VPN on, as playing does.
 
 ### CurseForge addons, from a Mac
 
@@ -141,7 +142,8 @@ CurseForge's own Mac app can install and update its addons, and the companion ca
 2. In the companion's **Settings > Games**, turn on **Copy Addons from This Mac** for the device.
 
 The game has to have been on the device first: play it there once, or press Play in the companion. The
-companion copies new and updated addons at Play, and while it's open and the device is connected.
+companion copies new and updated addons at Play, and while it's open and the device is connected, except
+during a game you started with Play there. If an addon is still updating, Play waits up to a minute for it.
 **File > Copy Addons** copies them now. A game that's already running loads them at its next start, or
 `/reload`. The Mac's copy of an addon replaces the device's, except for addons Slashplayed installed there,
 which it updates itself: to use the Mac's copy of one of those, remove it in Slashplayed's Settings first.
@@ -149,9 +151,11 @@ Addon settings aren't copied.
 
 To remove an addon you copied this way, remove it on the Mac, in the CurseForge app. Once the companion has
 seen that, Slashplayed deletes it from the device the next time it starts. It only deletes addons this Mac
-copied there, and leaves their saved settings. Deleting one only on the device isn't enough: while the Mac
-has it, Play copies it again. If you turn **Copy Addons from This Mac** off, the addons already copied stay,
-and you can delete them in Files.
+copied there, never one you added in Files, and leaves their saved settings. An addon you had already added in
+Files, the same as the Mac's, counts as yours until the Mac's is updated and replaces it. Choosing another
+game install in the companion deletes nothing either. Deleting one only on the device isn't enough: while
+the Mac has it, Play copies it again. If you turn **Copy Addons from This Mac** off, the addons already
+copied stay, and you can delete them in Files.
 
 ## Copying game files from the Mac
 

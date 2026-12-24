@@ -68,8 +68,8 @@ NSString *_Nullable sp_addons_remove(NSString *ident, NSString *game, NSString *
 
 // Deletes the addon folders the Mac companion listed in `list` (Library/spaddons-delete-<flavor>.txt, one name
 // per line: addons it copied here that are gone from the Mac, which devicectl can't delete), then the list. A
-// line that isn't a plain folder name, Slashplayed's own addons, and a folder `record` owns are skipped. A line
-// for the log; nil with no list.
+// line that isn't a plain folder name, Slashplayed's own addons, and a folder `record` owns are skipped. With a
+// `record` that can't be read, nothing is deleted and the list stays. A line for the log; nil with no list.
 NSString *_Nullable sp_addons_delete_listed(NSString *game, NSString *record, NSString *list);
 
 // Stores the latest release of each GitHub-linked addon in `record` as its "latest" (fetching each repo's latest
